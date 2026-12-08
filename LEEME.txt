@@ -1,0 +1,18 @@
+WESTERN STEAKHOUSE — SITIO WEB ESTÁTICO
+
+Archivos:
+- index.html
+- style.css
+- script.js
+- assets/ (logotipo y páginas del menú compartidas)
+
+Para probar:
+Abre index.html en un navegador. Para publicar, sube el contenido de esta carpeta al repositorio de GitHub y conecta el repositorio con Cloudflare Pages (framework preset: None; build command vacío; output directory /).
+
+Importante:
+- El botón de pedidos abre WhatsApp con el número que compartiste.
+- El mapa usa las coordenadas compartidas.
+- El menú se muestra como las dos imágenes originales; no se transcribieron los precios a texto para evitar errores de lectura.
+- No se añadieron horarios, dirección postal, correo ni datos legales que no se hayan confirmado.
+- El formulario de reserva no crea reservas automáticas: el contacto se realiza por WhatsApp.
+- Revisa los precios, enlaces, datos y aviso legal antes de publicar.
