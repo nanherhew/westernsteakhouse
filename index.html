@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="es">
+<html lang="es-MX">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#171513">
-  <meta name="description" content="Western Steakhouse · Steak House & Grill en Cárdenas, Tabasco. El fuego nos distingue, el sabor nos define.">
+  <meta name="theme-color" content="#15120f">
+  <meta name="description" content="Western Steakhouse en Cárdenas, Tabasco. Parrilla, buenos cortes y sabor para compartir. Abierto todos los días de 1:00 p. m. a 1:00 a. m.">
   <meta property="og:title" content="Western Steakhouse | Steak House & Grill">
-  <meta property="og:description" content="El fuego nos distingue, el sabor nos define. Conoce nuestro menú y contáctanos.">
+  <meta property="og:description" content="El fuego nos distingue, el sabor nos define. Menú, horario y ubicación en Cárdenas, Tabasco.">
   <meta property="og:type" content="website">
-  <title>Western Steakhouse | Steak House & Grill</title>
+  <title>Western Steakhouse | Steak House &amp; Grill en Cárdenas</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700;800&family=Oswald:wght@400;500;600;700&family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
@@ -16,84 +16,215 @@
 </head>
 <body>
   <a class="skip-link" href="#contenido">Saltar al contenido</a>
+
+  <div class="intro-screen" id="intro-screen" aria-hidden="true">
+    <div class="intro-grain"></div>
+    <p class="intro-kicker">WESTERN STEAKHOUSE <span>·</span> CÁRDENAS, TABASCO</p>
+    <div class="intro-burger burger-art">
+      <span class="burger-shadow"></span>
+      <span class="burger-bun burger-top"><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="burger-lettuce"></span>
+      <span class="burger-cheese"></span>
+      <span class="burger-tomato"></span>
+      <span class="burger-patty"></span>
+      <span class="burger-bottom"></span>
+      <span class="burger-sizzle sizzle-one"></span>
+      <span class="burger-sizzle sizzle-two"></span>
+      <span class="burger-sizzle sizzle-three"></span>
+    </div>
+    <div class="intro-title"><span>HECHO AL FUEGO</span><h2>LA PARRILLA<br><em>SE ENCIENDE.</em></h2></div>
+    <div class="intro-progress"><span></span></div>
+  </div>
+
   <header class="site-header" id="inicio">
     <a class="brand" href="#inicio" aria-label="Western Steakhouse, inicio">
       <img src="assets/logo-western.png" alt="Western Steakhouse">
     </a>
-    <button class="menu-toggle" aria-expanded="false" aria-controls="nav-principal" aria-label="Abrir menú"><span></span><span></span><span></span></button>
-    <nav id="nav-principal" class="nav">
-      <a href="#nosotros">Nosotros</a><a href="#menu">Menú</a><a href="#visitanos">Ubicación</a>
-      <a class="nav-cta" href="https://wa.me/529935145606" target="_blank" rel="noopener">Pedir / Reservar</a>
+    <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="nav-principal" aria-label="Abrir menú">
+      <span></span><span></span><span></span>
+    </button>
+    <nav id="nav-principal" class="nav" aria-label="Navegación principal">
+      <a href="#nosotros">Nosotros</a>
+      <a href="#menu">Menú</a>
+      <a href="#horario">Horario y ubicación</a>
+      <a href="#informacion-legal">Información legal</a>
+      <a class="nav-cta" href="https://wa.me/529935145606" target="_blank" rel="noopener noreferrer">Pedir / reservar <span aria-hidden="true">↗</span></a>
     </nav>
   </header>
 
   <main id="contenido">
-    <section class="hero">
-      <div class="hero-shade"></div>
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-shade" aria-hidden="true"></div>
       <div class="hero-content">
         <p class="eyebrow"><span></span> STEAK HOUSE &amp; GRILL <span></span></p>
-        <h1>EL FUEGO NOS DISTINGUE.<br><em>EL SABOR NOS DEFINE.</em></h1>
+        <h1 id="hero-title">EL FUEGO NOS DISTINGUE.<br><em>EL SABOR NOS DEFINE.</em></h1>
         <p class="hero-copy">El carácter de la parrilla. El sabor que reúne.</p>
+        <p class="hero-hours"><span class="status-dot" aria-hidden="true"></span> ABIERTO TODOS LOS DÍAS <b>1:00 P. M. — 1:00 A. M.</b></p>
         <div class="hero-actions">
-          <a class="button button-red" href="#menu">Explorar menú <span>↗</span></a>
-          <a class="button button-outline" href="https://wa.me/529935145606" target="_blank" rel="noopener">Haz tu pedido</a>
+          <a class="button button-red" href="#menu">Explorar menú <span aria-hidden="true">↗</span></a>
+          <a class="button button-outline" href="https://wa.me/529935145606" target="_blank" rel="noopener noreferrer">Haz tu pedido</a>
+          <button class="button button-sound" type="button" id="sound-button" aria-label="Escuchar el chisporroteo de la parrilla">
+            <span class="sound-icon" aria-hidden="true">▶</span><span>Escuchar la parrilla</span><span class="sound-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          </button>
         </div>
+        <p class="sound-status" id="sound-status" aria-live="polite"></p>
       </div>
       <div class="hero-stamp" aria-hidden="true"><b>WESTERN</b><span>STEAK HOUSE</span></div>
-      <a class="scroll-cue" href="#nosotros">DESCUBRE <span>↓</span></a>
+      <div class="hero-seal" aria-hidden="true"><span>CARBÓN<br>· BRASA ·<br>SABOR</span><b>★</b></div>
+      <a class="scroll-cue" href="#nosotros">DESCUBRE <span aria-hidden="true">↓</span></a>
     </section>
 
-    <section class="intro section" id="nosotros">
+    <div class="flavor-marquee" aria-hidden="true"><div class="marquee-track"><span>BRASA VIVA</span><b>✳</b><span>CARNE AL FUEGO</span><b>✳</b><span>ANTOJO SERIO</span><b>✳</b><span>CÁRDENAS, TABASCO</span><b>✳</b><span>BRASA VIVA</span><b>✳</b><span>CARNE AL FUEGO</span><b>✳</b><span>ANTOJO SERIO</span><b>✳</b><span>CÁRDENAS, TABASCO</span><b>✳</b></div></div>
+
+    <section class="intro section" id="nosotros" aria-labelledby="intro-title">
       <div class="section-mark">01 / NUESTRA ESENCIA</div>
       <div class="intro-grid">
-        <div><p class="eyebrow red">HECHO AL FUEGO</p><h2>NO ES SOLO<br>UNA COMIDA.<br><em>ES ACTITUD.</em></h2></div>
-        <div class="intro-copy"><p>Somos <strong>Western Steakhouse</strong>, un Steak House &amp; Grill en Cárdenas, Tabasco. Una propuesta para quienes disfrutan el sabor de la parrilla, los buenos cortes y compartir alrededor de la mesa.</p><p class="signature">El fuego nos distingue, el sabor nos define.</p></div>
+        <div>
+          <p class="eyebrow red">HECHO AL FUEGO</p>
+          <h2 id="intro-title">NO ES SOLO<br>UNA COMIDA.<br><em>ES ACTITUD.</em></h2>
+        </div>
+        <div class="intro-copy">
+          <p>Somos <strong>Western Steakhouse</strong>, un Steak House &amp; Grill en Cárdenas, Tabasco. Una propuesta para quienes disfrutan el sabor de la parrilla, los buenos cortes y compartir alrededor de la mesa.</p>
+          <p class="signature">El fuego nos distingue, el sabor nos define.</p>
+        </div>
       </div>
-      <div class="intro-rule"><span></span><span>WESTERN · STEAK HOUSE</span><span></span></div>
+      <div class="intro-rule" aria-hidden="true"><span></span><span>WESTERN · STEAK HOUSE</span><span></span></div>
     </section>
 
-    <section class="menu-section section" id="menu">
+    <section class="menu-section section" id="menu" aria-labelledby="menu-title">
       <div class="section-mark">02 / ALGO BUENO SE ESTÁ COCINANDO</div>
-      <div class="section-heading"><div><p class="eyebrow red">DE NUESTRA COCINA A TU MESA</p><h2>LA <em>CARTA</em></h2></div><p>Encuentra tu próximo favorito.<br>Elige, comparte y disfruta.</p></div>
+      <div class="section-heading">
+        <div><p class="eyebrow red">DE NUESTRA COCINA A TU MESA</p><h2 id="menu-title">LA <em>CARTA</em></h2></div>
+        <p>Encuentra tu próximo favorito.<br>Elige, comparte y disfruta.</p>
+      </div>
       <div class="menu-tabs" role="tablist" aria-label="Páginas del menú">
-        <button class="tab active" role="tab" aria-selected="true" aria-controls="menu-page-1" id="tab-1" data-page="1">Cortes · Hamburguesas · Pizzas</button>
-        <button class="tab" role="tab" aria-selected="false" aria-controls="menu-page-2" id="tab-2" data-page="2">Alitas · Tacos · Más</button>
+        <button class="tab active" type="button" role="tab" aria-selected="true" aria-controls="menu-page-1" id="tab-1" data-page="1" tabindex="0">Cortes · Hamburguesas · Pizzas</button>
+        <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="menu-page-2" id="tab-2" data-page="2" tabindex="-1">Alitas · Tacos · Más</button>
       </div>
       <div class="menu-pages">
-        <figure class="menu-page active" id="menu-page-1" role="tabpanel" aria-labelledby="tab-1"><img src="assets/menu-cortes-hamburguesas-pizzas.jpeg" alt="Menú Western Steakhouse: cortes, hamburguesas, papa preparada y pizzas" loading="lazy"><figcaption>Menú · Página 1</figcaption></figure>
-        <figure class="menu-page" id="menu-page-2" role="tabpanel" aria-labelledby="tab-2" hidden><img src="assets/menu-alitas-tacos-quesadillas.jpeg" alt="Menú Western Steakhouse: alitas, boneless, tacos, quesadillas y takit'n madre" loading="lazy"><figcaption>Menú · Página 2</figcaption></figure>
+        <figure class="menu-page active" id="menu-page-1" role="tabpanel" aria-labelledby="tab-1" tabindex="0">
+          <button class="menu-image-trigger" type="button" data-menu-image aria-label="Ampliar la página 1 del menú">
+            <img src="assets/menu-cortes-hamburguesas-pizzas.jpeg" alt="Menú Western Steakhouse: cortes, hamburguesas, papa preparada y pizzas" loading="lazy">
+            <span class="image-zoom-hint">TOCA PARA VER EL MENÚ <b aria-hidden="true">↗</b></span>
+          </button>
+          <figcaption>Menú · Página 1</figcaption>
+        </figure>
+        <figure class="menu-page" id="menu-page-2" role="tabpanel" aria-labelledby="tab-2" tabindex="0" hidden>
+          <button class="menu-image-trigger" type="button" data-menu-image aria-label="Ampliar la página 2 del menú">
+            <img src="assets/menu-alitas-tacos-quesadillas.jpeg" alt="Menú Western Steakhouse: alitas, boneless, tacos, quesadillas y takit'n madre" loading="lazy">
+            <span class="image-zoom-hint">TOCA PARA VER EL MENÚ <b aria-hidden="true">↗</b></span>
+          </button>
+          <figcaption>Menú · Página 2</figcaption>
+        </figure>
       </div>
-      <p class="menu-note">Los precios y productos mostrados corresponden a las imágenes del menú compartidas. Confirma disponibilidad y precios vigentes al realizar tu pedido.</p>
-      <a class="button button-outline menu-order" href="https://wa.me/529935145606" target="_blank" rel="noopener">Consultar / pedir por WhatsApp <span>↗</span></a>
+      <p class="menu-tap-hint">La carta también se puede ampliar para leerla mejor.</p>
+      <p class="menu-note">Los precios y productos corresponden a las imágenes del menú. Confirma disponibilidad y precios vigentes al realizar tu pedido.</p>
+      <a class="button button-outline menu-order" href="https://wa.me/529935145606" target="_blank" rel="noopener noreferrer">Consultar / pedir por WhatsApp <span aria-hidden="true">↗</span></a>
     </section>
 
-    <section class="callout">
-      <div class="callout-inner"><p class="eyebrow">¿SE TE ANTOJÓ?</p><h2>QUE NO SE QUEDE<br>EN EL <em>ANTOJO.</em></h2><a class="button button-red" href="https://wa.me/529935145606" target="_blank" rel="noopener">Contáctanos por WhatsApp <span>↗</span></a></div>
+    <dialog class="menu-dialog" id="menu-dialog" aria-label="Menú ampliado">
+      <button class="dialog-close" type="button" data-dialog-close aria-label="Cerrar menú ampliado">×</button>
+      <img src="" alt="" id="dialog-menu-image">
+      <p>Pulsa Escape o el botón × para cerrar</p>
+    </dialog>
+
+    <section class="callout" aria-labelledby="callout-title">
+      <div class="callout-inner">
+        <p class="eyebrow">¿SE TE ANTOJÓ?</p>
+        <h2 id="callout-title">QUE NO SE QUEDE<br>EN EL <em>ANTOJO.</em></h2>
+        <a class="button button-red" href="https://wa.me/529935145606" target="_blank" rel="noopener noreferrer">Contáctanos por WhatsApp <span aria-hidden="true">↗</span></a>
+      </div>
     </section>
 
-    <section class="visit section" id="visitanos">
+    <section class="visit section" id="horario" aria-labelledby="visit-title">
       <div class="section-mark">03 / ENCUÉNTRANOS</div>
-      <div class="section-heading"><div><p class="eyebrow red">NOS VEMOS EN WESTERN</p><h2>VEN A<br><em>VISITARNOS.</em></h2></div><div class="visit-details"><p class="location-label">UBICACIÓN</p><p>Cárdenas, Tabasco, México</p><a class="text-link" href="https://maps.app.goo.gl/aKTrZ2xrgYQ278Bq7" target="_blank" rel="noopener">Abrir ubicación en Google Maps ↗</a><p class="location-label contact-label">PEDIDOS Y RESERVACIONES</p><a class="phone" href="https://wa.me/529935145606" target="_blank" rel="noopener">993 514 5606</a></div></div>
-      <div class="map-frame"><iframe title="Mapa de Western Steakhouse en Cárdenas, Tabasco" src="https://www.google.com/maps?q=17.985819,-93.3890702&z=16&output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe></div>
+      <div class="section-heading visit-heading">
+        <div><p class="eyebrow red">NOS VEMOS EN WESTERN</p><h2 id="visit-title">VEN A<br><em>VISITARNOS.</em></h2></div>
+        <div class="visit-details">
+          <div class="detail-block">
+            <p class="location-label">HORARIO</p>
+            <p class="hours-line"><strong>Lunes a domingo</strong><br>1:00 p. m. a 1:00 a. m.</p>
+          </div>
+          <div class="detail-block">
+            <p class="location-label">UBICACIÓN</p>
+            <p>Cárdenas, Tabasco, México</p>
+            <a class="text-link" href="https://maps.app.goo.gl/aKTrZ2xrgYQ278Bq7" target="_blank" rel="noopener noreferrer">Abrir ubicación en Google Maps <span aria-hidden="true">↗</span></a>
+          </div>
+          <div class="detail-block">
+            <p class="location-label">PEDIDOS Y RESERVACIONES</p>
+            <a class="phone" href="https://wa.me/529935145606" target="_blank" rel="noopener noreferrer">993 514 5606</a>
+            <p class="detail-hint">Escríbenos por WhatsApp para consultar y confirmar.</p>
+          </div>
+        </div>
+      </div>
+      <div class="map-frame">
+        <iframe title="Mapa de Western Steakhouse en Cárdenas, Tabasco" src="https://www.google.com/maps?q=17.985819,-93.3890702&amp;z=16&amp;output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+      </div>
     </section>
 
-    <section class="social section">
-      <p class="eyebrow red">SÍGUENOS</p><h2>EL OESTE TAMBIÉN<br>ESTÁ EN <em>REDES.</em></h2>
+    <section class="social section" aria-labelledby="social-title">
+      <p class="eyebrow red">SÍGUENOS</p>
+      <h2 id="social-title">EL OESTE TAMBIÉN<br>ESTÁ EN <em>REDES.</em></h2>
       <div class="social-links">
-        <a href="https://www.facebook.com/profile.php?id=61595245230086" target="_blank" rel="noopener"><span>f</span> Facebook</a>
-        <a href="https://www.instagram.com/western.steakhouse/" target="_blank" rel="noopener"><span>◎</span> Instagram</a>
-        <a href="https://www.tiktok.com/@western.steak.hou" target="_blank" rel="noopener"><span>♪</span> TikTok</a>
+        <a href="https://www.facebook.com/profile.php?id=61595245230086" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">f</span> Facebook</a>
+        <a href="https://www.instagram.com/western.steakhouse/" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">◎</span> Instagram</a>
+        <a href="https://www.tiktok.com/@western.steak.hou" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">♪</span> TikTok</a>
+      </div>
+    </section>
+
+    <section class="legal section" id="informacion-legal" aria-labelledby="legal-title">
+      <div class="section-mark">04 / INFORMACIÓN DEL SITIO</div>
+      <div class="section-heading">
+        <div><p class="eyebrow red">CLARO Y DIRECTO</p><h2 id="legal-title">INFORMACIÓN<br><em>LEGAL.</em></h2></div>
+        <p>Datos del negocio, privacidad<br>y condiciones de uso.</p>
+      </div>
+      <div class="legal-grid">
+        <article class="legal-card">
+          <span class="legal-index">01</span>
+          <h3>Datos del negocio</h3>
+          <p><strong>Western Steakhouse</strong> es el nombre comercial con el que se presenta este restaurante en Cárdenas, Tabasco, México.</p>
+          <p>Para pedidos, reservaciones y consultas, el canal de contacto publicado es WhatsApp: <a href="https://wa.me/529935145606" target="_blank" rel="noopener noreferrer">993 514 5606</a>.</p>
+          <p>Horario de atención: lunes a domingo, de 1:00 p. m. a 1:00 a. m.</p>
+        </article>
+        <article class="legal-card">
+          <span class="legal-index">02</span>
+          <h3>Privacidad del sitio</h3>
+          <p>Este sitio no tiene formularios, cuentas de usuario ni pagos en línea. Si escribes por WhatsApp, Western Steakhouse recibe los datos que incluyas en el mensaje para responder tu consulta, pedido o solicitud de reservación.</p>
+          <p>El mapa de Google y los enlaces a WhatsApp y redes sociales conectan con servicios de terceros. Google Fonts y la imagen de portada también cargan recursos externos; esos proveedores pueden recibir datos técnicos de conexión conforme a sus propios avisos de privacidad.</p>
+          <p>Para consultar, corregir, solicitar la cancelación de información que hayas enviado directamente a Western Steakhouse por WhatsApp u oponerte a su tratamiento, <a href="https://wa.me/529935145606?text=Hola%2C%20quiero%20hacer%20una%20solicitud%20sobre%20mis%20datos%20personales." target="_blank" rel="noopener noreferrer">escríbenos por este medio</a>.</p>
+          <p>Cuando cambie la información de privacidad de este sitio, publicaremos aquí la versión actualizada.</p>
+        </article>
+        <article class="legal-card">
+          <span class="legal-index">03</span>
+          <h3>Pedidos y menú</h3>
+          <p>Las imágenes del menú son de carácter informativo. Productos, precios y disponibilidad pueden cambiar; confirma los detalles al hacer tu pedido.</p>
+          <p>Enviar un mensaje o solicitar una reservación no genera una confirmación automática. El pedido o la reservación quedan sujetos a la respuesta del restaurante por WhatsApp. Este sitio no procesa pagos.</p>
+        </article>
+        <article class="legal-card">
+          <span class="legal-index">04</span>
+          <h3>Contenido y marcas</h3>
+          <p>El nombre Western Steakhouse, su logotipo y los materiales del menú identifican al restaurante. No se autoriza su reproducción comercial sin permiso del titular.</p>
+          <p>Los nombres y marcas de terceros que aparecen en enlaces externos pertenecen a sus respectivos titulares.</p>
+          <p class="audio-credit">Efecto de parrilla: “Frying pan #2”, Joseph SARDIN / BigSoundBank, CC0. Reproducción web con Howler.js, MIT.</p>
+        </article>
       </div>
     </section>
   </main>
 
   <footer class="footer">
-    <a class="footer-brand" href="#inicio"><img src="assets/logo-western.png" alt="Western Steakhouse"></a>
-    <p>EL FUEGO NOS DISTINGUE, EL SABOR NOS DEFINE.</p>
-    <div class="footer-bottom"><span>© <span id="year"></span> Western Steakhouse. Todos los derechos reservados.</span><span>Cárdenas, Tabasco, México</span><a href="mailto:">Contacto</a></div>
-    <p class="legal-note">La información de este sitio es informativa. Productos, precios, disponibilidad y condiciones de servicio pueden cambiar; confirma los detalles directamente con el restaurante.</p>
+    <a class="footer-brand" href="#inicio" aria-label="Western Steakhouse, volver al inicio"><img src="assets/logo-western.png" alt=""></a>
+    <p class="footer-tagline">EL FUEGO NOS DISTINGUE, EL SABOR NOS DEFINE.</p>
+    <div class="footer-bottom">
+      <span>© <span id="year"></span> Western Steakhouse. Todos los derechos reservados.</span>
+      <span>Cárdenas, Tabasco, México</span>
+      <a href="#informacion-legal">Privacidad e información legal</a>
+      <a href="https://wa.me/529935145606" target="_blank" rel="noopener noreferrer">Contacto por WhatsApp</a>
+    </div>
+    <p class="legal-note">Lunes a domingo · 1:00 p. m. a 1:00 a. m. · Pedidos y reservaciones por WhatsApp.</p>
   </footer>
-  <a class="whatsapp-float" href="https://wa.me/529935145606" target="_blank" rel="noopener" aria-label="Contactar a Western Steakhouse por WhatsApp"><span>✆</span></a>
+
+  <a class="whatsapp-float" href="https://wa.me/529935145606" target="_blank" rel="noopener noreferrer" aria-label="Contactar a Western Steakhouse por WhatsApp"><span aria-hidden="true">✆</span></a>
+  <script src="assets/howler.min.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

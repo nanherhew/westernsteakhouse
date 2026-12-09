@@ -1,18 +1,20 @@
 WESTERN STEAKHOUSE — SITIO WEB ESTÁTICO
 
-Archivos:
-- index.html
-- style.css
-- script.js
-- assets/ (logotipo y páginas del menú compartidas)
+Contenido del paquete:
+- index.html: página principal, menú, horario, ubicación e información legal.
+- style.css: diseño adaptable a computadoras y móviles, entrada animada y efectos de movimiento.
+- script.js: navegación móvil, animaciones al desplazarse, menú ampliable, sonido interactivo y año del pie.
+- assets/: logotipo, páginas originales del menú, sonido de parrilla y Howler.js.
 
-Para probar:
-Abre index.html en un navegador. Para publicar, sube el contenido de esta carpeta al repositorio de GitHub y conecta el repositorio con Cloudflare Pages (framework preset: None; build command vacío; output directory /).
+Información publicada:
+- Horario: lunes a domingo, de 1:00 p. m. a 1:00 a. m.
+- Ubicación: Cárdenas, Tabasco, México.
+- Pedidos y reservaciones: WhatsApp 993 514 5606.
+- El apartado de privacidad explica el contacto por WhatsApp y los enlaces y recursos externos utilizados por el sitio.
+- La animación inicial se reproduce sin audio. El efecto de parrilla se escucha al pulsar “Escuchar la parrilla”.
+- Efecto “Frying pan #2” de Joseph SARDIN / BigSoundBank, publicado bajo CC0: https://bigsoundbank.com/frying-pan-2-s0144.html
+- Howler.js 2.2.4, licencia MIT: https://github.com/goldfire/howler.js
 
-Importante:
-- El botón de pedidos abre WhatsApp con el número que compartiste.
-- El mapa usa las coordenadas compartidas.
-- El menú se muestra como las dos imágenes originales; no se transcribieron los precios a texto para evitar errores de lectura.
-- No se añadieron horarios, dirección postal, correo ni datos legales que no se hayan confirmado.
-- El formulario de reserva no crea reservas automáticas: el contacto se realiza por WhatsApp.
-- Revisa los precios, enlaces, datos y aviso legal antes de publicar.
+Para abrirlo localmente, abre index.html en un navegador. Para publicar en Cloudflare Pages, sube el contenido de esta carpeta y usa el preset None, sin comando de compilación y con directorio de salida /.
+
+El sitio no tiene formularios, cuentas de usuario ni pagos en línea. Las solicitudes de pedido y reservación se atienden por WhatsApp; deben recibir confirmación del restaurante.
