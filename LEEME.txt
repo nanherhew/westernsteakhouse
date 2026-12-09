@@ -1,20 +1,40 @@
-WESTERN STEAKHOUSE — SITIO WEB ESTÁTICO
+WESTERN STEAKHOUSE — EXPERIENCIA WEB DEL VIEJO OESTE
 
-Contenido del paquete:
-- index.html: página principal, menú, horario, ubicación e información legal.
-- style.css: diseño adaptable a computadoras y móviles, entrada animada y efectos de movimiento.
-- script.js: navegación móvil, animaciones al desplazarse, menú ampliable, sonido interactivo y año del pie.
-- assets/: logotipo, páginas originales del menú, sonido de parrilla y Howler.js.
+Abre index.html en un navegador moderno para recorrer el sitio. Para publicar,
+sube todo el contenido de esta carpeta a un hosting estático. En Cloudflare
+Pages selecciona el preset None, sin comando de compilación y con salida /.
 
-Información publicada:
-- Horario: lunes a domingo, de 1:00 p. m. a 1:00 a. m.
-- Ubicación: Cárdenas, Tabasco, México.
-- Pedidos y reservaciones: WhatsApp 993 514 5606.
-- El apartado de privacidad explica el contacto por WhatsApp y los enlaces y recursos externos utilizados por el sitio.
-- La animación inicial se reproduce sin audio. El efecto de parrilla se escucha al pulsar “Escuchar la parrilla”.
-- Efecto “Frying pan #2” de Joseph SARDIN / BigSoundBank, publicado bajo CC0: https://bigsoundbank.com/frying-pan-2-s0144.html
-- Howler.js 2.2.4, licencia MIT: https://github.com/goldfire/howler.js
+Incluye:
+- Portada cinematográfica y animación de puertas de saloon al entrar.
+- Secciones de historia, especialidades, carta, pedidos, ubicación y redes.
+- Navegación adaptable, carta ampliable y animaciones al desplazarse.
+- Música western, controles para activarla o pausarla y efectos de botones,
+  campana y parrilla.
+- Horario publicado: lunes a domingo, de 1:00 p. m. a 1:00 a. m.
+- Contacto publicado: WhatsApp 993 514 5606.
+- Aviso de privacidad y condiciones generales bajo el nombre Western Steakhouse.
 
-Para abrirlo localmente, abre index.html en un navegador. Para publicar en Cloudflare Pages, sube el contenido de esta carpeta y usa el preset None, sin comando de compilación y con directorio de salida /.
+AUDIO, IMAGEN Y CÓDIGO DE TERCEROS
+- Música “Spaghetti Western”, Spring Spring / Spring Enterprises, CC0:
+  https://opengameart.org/content/spaghetti-western
+- Efecto “Raspberry Mouse, Single Click”, BigSoundBank, CC0 / SFX Jar:
+  https://sfxjar.com/click/
+- Efecto “Counter bell #1”, BigSoundBank, CC0 / SFX Jar:
+  https://sfxjar.com/bell/
+- Sonido “Frying pan #2”, Joseph SARDIN / BigSoundBank, CC0:
+  https://bigsoundbank.com/frying-pan-2-s0144.html
+- Fotos de hamburguesa a la parrilla y corte de carne: Unsplash, licencia
+  Unsplash. La atribución no es obligatoria; las imágenes usadas son:
+  https://unsplash.com/photos/grilled-meat-on-black-plate-8609vQD3OCA
+  https://unsplash.com/license
+- Howler.js 2.2.4, licencia MIT. Aviso incluido en assets/howler-license.md.
+- Las tipografías se cargan desde Google Fonts. El mapa se carga desde Google
+  Maps; ambos requieren conexión a internet.
 
-El sitio no tiene formularios, cuentas de usuario ni pagos en línea. Las solicitudes de pedido y reservación se atienden por WhatsApp; deben recibir confirmación del restaurante.
+La página intenta iniciar la música al cargar y vuelve a intentarlo en el
+primer toque si el navegador bloquea la reproducción automática con sonido.
+También ofrece controles visibles para activar y pausar la música. El permiso
+de reproducción depende de las reglas del navegador y del dispositivo.
+
+El sitio no tiene formularios, cuentas ni pagos en línea. Los pedidos y las
+reservaciones se atienden por WhatsApp y requieren confirmación del restaurante.

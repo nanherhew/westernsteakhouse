@@ -1,11 +1,15 @@
-const toggle = document.querySelector('.menu-toggle');
-const nav = document.querySelector('.nav');
-const introScreen = document.getElementById('intro-screen');
+document.documentElement.classList.add('js-ready');
 
-introScreen?.addEventListener('animationend', () => introScreen.remove(), { once: true });
+// Let the saloon doors finish their entrance, then remove the overlay.
+const intro = document.getElementById('saloon-intro');
+if (intro) {
+  const removeIntro = () => intro.remove();
+  intro.addEventListener('animationend', removeIntro, { once: true });
+  window.setTimeout(removeIntro, 2800);
+}
 
-const revealItems = [...document.querySelectorAll('.section, .callout, .flavor-marquee')];
-revealItems.forEach((item) => item.classList.add('reveal-ready'));
+// Reveal sections as they enter the viewport.
+const revealItems = [...document.querySelectorAll('[data-reveal]')];
 if ('IntersectionObserver' in window) {
   const revealObserver = new IntersectionObserver((entries, observer) => {
     entries.forEach((entry) => {
@@ -14,55 +18,43 @@ if ('IntersectionObserver' in window) {
         observer.unobserve(entry.target);
       }
     });
-  }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
+  }, { threshold: 0.14, rootMargin: '0px 0px -36px 0px' });
   revealItems.forEach((item) => revealObserver.observe(item));
 } else {
   revealItems.forEach((item) => item.classList.add('is-visible'));
 }
 
+// Mobile saloon navigation.
+const menuToggle = document.querySelector('.menu-toggle');
+const nav = document.querySelector('.nav');
 function setMenuOpen(open) {
-  nav?.classList.toggle('open', open);
-  toggle?.setAttribute('aria-expanded', String(open));
-  toggle?.setAttribute('aria-label', open ? 'Cerrar menú' : 'Abrir menú');
+  nav?.classList.toggle('is-open', open);
+  menuToggle?.setAttribute('aria-expanded', String(open));
+  menuToggle?.setAttribute('aria-label', open ? 'Cerrar menú de navegación' : 'Abrir menú de navegación');
 }
-
-toggle?.addEventListener('click', () => {
-  setMenuOpen(toggle.getAttribute('aria-expanded') !== 'true');
+menuToggle?.addEventListener('click', () => {
+  setMenuOpen(menuToggle.getAttribute('aria-expanded') !== 'true');
 });
+nav?.querySelectorAll('a').forEach((link) => link.addEventListener('click', () => setMenuOpen(false)));
 
-nav?.querySelectorAll('a').forEach((link) => {
-  link.addEventListener('click', () => setMenuOpen(false));
-});
-
-document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && nav?.classList.contains('open')) {
-    setMenuOpen(false);
-    toggle?.focus();
-  }
-});
-
-const tabs = [...document.querySelectorAll('.tab')];
+// Menu pages work with both pointer and keyboard navigation.
+const tabs = [...document.querySelectorAll('.menu-tab')];
 const pages = [...document.querySelectorAll('.menu-page')];
-
 function selectPage(tab, moveFocus = false) {
   const selectedPage = tab.dataset.page;
-
   tabs.forEach((item) => {
     const active = item === tab;
     item.classList.toggle('active', active);
     item.setAttribute('aria-selected', String(active));
     item.tabIndex = active ? 0 : -1;
   });
-
   pages.forEach((page) => {
     const active = page.id === `menu-page-${selectedPage}`;
     page.hidden = !active;
     page.classList.toggle('active', active);
   });
-
   if (moveFocus) tab.focus();
 }
-
 tabs.forEach((tab, index) => {
   tab.addEventListener('click', () => selectPage(tab));
   tab.addEventListener('keydown', (event) => {
@@ -78,57 +70,125 @@ tabs.forEach((tab, index) => {
   });
 });
 
+// Enlarge carta pages in an accessible custom lightbox.
 const menuDialog = document.getElementById('menu-dialog');
 const dialogImage = document.getElementById('dialog-menu-image');
+let dialogReturnFocus = null;
+function closeMenuDialog() {
+  if (!menuDialog || menuDialog.hidden) return;
+  menuDialog.hidden = true;
+  dialogImage?.removeAttribute('src');
+  dialogReturnFocus?.focus();
+}
 document.querySelectorAll('[data-menu-image]').forEach((button) => {
   button.addEventListener('click', () => {
     const image = button.querySelector('img');
     if (!image || !menuDialog || !dialogImage) return;
+    dialogReturnFocus = button;
     dialogImage.src = image.currentSrc || image.src;
     dialogImage.alt = image.alt;
-    menuDialog.showModal();
+    menuDialog.hidden = false;
+    document.querySelector('[data-dialog-close]')?.focus();
   });
 });
-document.querySelector('[data-dialog-close]')?.addEventListener('click', () => menuDialog?.close());
+document.querySelector('[data-dialog-close]')?.addEventListener('click', closeMenuDialog);
 menuDialog?.addEventListener('click', (event) => {
-  if (event.target === menuDialog) menuDialog.close();
-});
-menuDialog?.addEventListener('close', () => {
-  if (dialogImage) dialogImage.removeAttribute('src');
+  if (event.target === menuDialog) closeMenuDialog();
 });
 
-const soundButton = document.getElementById('sound-button');
-const soundStatus = document.getElementById('sound-status');
-let grillSound = null;
-if (typeof Howl !== 'undefined') {
-  grillSound = new Howl({
-    src: ['assets/frying-pan-sizzle.mp3'],
-    sprite: { shortSizzle: [0, 2900] },
-    volume: 0.48,
-    preload: false,
-    onplay: () => {
-      soundButton?.classList.add('sound-playing');
-      if (soundStatus) soundStatus.textContent = 'La parrilla ya está sonando';
-    },
-    onend: () => {
-      soundButton?.classList.remove('sound-playing');
-      if (soundStatus) soundStatus.textContent = 'Buen provecho';
-    },
-    onloaderror: () => {
-      if (soundStatus) soundStatus.textContent = 'No se pudo cargar el sonido';
-    },
-    onplayerror: () => {
-      if (soundStatus) soundStatus.textContent = 'Toca de nuevo para escuchar el sonido';
-    },
+// Background music: request autoplay on arrival, then retry on the first visit interaction
+// if the browser requires a user gesture. The visible buttons always let the visitor pause it.
+const music = document.getElementById('saloon-music');
+const musicButtons = [document.getElementById('music-toggle'), document.getElementById('sound-float')].filter(Boolean);
+let musicPausedByVisitor = false;
+let autoplayTried = false;
+function renderMusicState(playing) {
+  musicButtons.forEach((button) => {
+    button.setAttribute('aria-pressed', String(playing));
+    const label = playing ? 'Pausar música western' : 'Activar música western';
+    button.setAttribute('aria-label', label);
+    if (button.id === 'music-toggle') {
+      const text = button.querySelector('.music-label');
+      if (text) text.textContent = playing ? 'PAUSAR MÚSICA' : 'ACTIVAR MÚSICA';
+    }
+    if (button.id === 'sound-float') button.title = label;
   });
 }
-soundButton?.addEventListener('click', () => {
-  if (!grillSound) {
-    if (soundStatus) soundStatus.textContent = 'El sonido no está disponible';
+async function startMusic() {
+  if (!music) return;
+  music.volume = 0.27;
+  try {
+    await music.play();
+    renderMusicState(true);
+  } catch (_error) {
+    renderMusicState(false);
+  }
+}
+if (music) {
+  music.addEventListener('play', () => renderMusicState(true));
+  music.addEventListener('pause', () => renderMusicState(false));
+  autoplayTried = true;
+  startMusic();
+}
+musicButtons.forEach((button) => {
+  button.addEventListener('click', async () => {
+    if (!music) return;
+    if (music.paused) {
+      musicPausedByVisitor = false;
+      await startMusic();
+    } else {
+      musicPausedByVisitor = true;
+      music.pause();
+    }
+  });
+});
+
+// Short licensed sound cues for the site's controls and calls to action.
+const audioEffects = {};
+if (typeof Howl !== 'undefined') {
+  audioEffects.click = new Howl({ src: ['assets/button-click.mp3'], sprite: { cue: [0, 120] }, volume: 0.18, preload: true });
+  audioEffects.bell = new Howl({ src: ['assets/saloon-bell.mp3'], sprite: { cue: [0, 950] }, volume: 0.34, preload: true });
+  audioEffects.sizzle = new Howl({ src: ['assets/frying-pan-sizzle.mp3'], sprite: { cue: [0, 2900] }, volume: 0.48, preload: true });
+}
+const sizzleButton = document.getElementById('sizzle-button');
+const sizzleStatus = document.getElementById('sizzle-status');
+sizzleButton?.addEventListener('click', () => {
+  if (!audioEffects.sizzle) {
+    if (sizzleStatus) sizzleStatus.textContent = 'El sonido no está disponible';
     return;
   }
-  grillSound.stop();
-  grillSound.play('shortSizzle');
+  audioEffects.sizzle.stop();
+  audioEffects.sizzle.play('cue');
+  sizzleButton.classList.add('is-playing');
+  if (sizzleStatus) sizzleStatus.textContent = 'La parrilla ya está sonando';
+});
+audioEffects.sizzle?.on('end', () => {
+  sizzleButton?.classList.remove('is-playing');
+  if (sizzleStatus) sizzleStatus.textContent = 'Buen provecho';
+});
+
+document.addEventListener('click', (event) => {
+  const control = event.target.closest('button, a.btn, .nav a, .header-order, .social-links a, .text-arrow, .footer-bottom a');
+  if (!control) return;
+  if (control.id !== 'sizzle-button') {
+    const cue = control.dataset.sound === 'bell' ? audioEffects.bell : audioEffects.click;
+    cue?.play('cue');
+  }
+  // A real tap/click unlocks playback when an autoplay policy blocked page load.
+  if (music?.paused && !musicPausedByVisitor && control.id !== 'music-toggle' && control.id !== 'sound-float') {
+    if (!autoplayTried || music.paused) startMusic();
+    autoplayTried = true;
+  }
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    if (menuDialog && !menuDialog.hidden) closeMenuDialog();
+    if (nav?.classList.contains('is-open')) {
+      setMenuOpen(false);
+      menuToggle?.focus();
+    }
+  }
 });
 
 const year = document.getElementById('year');
