@@ -1,5 +1,6 @@
 import { $,badge,button,dialogForm,empty,esc,field,formMarkup,head,labelState,metric,money,mxDay,numeric,panel,parsed,showDialog,submit,table } from './ui.js';
 import { listAll,units } from './costs.js';
+import { receiptDialog } from './ocr.js';
 
 const methods=[['cash','Efectivo'],['card','Tarjeta'],['transfer','Transferencia']];
 const channels=[['pickup','Para recoger'],['delivery','Domicilio'],['dine-in','En restaurante'],['event','Evento']];
@@ -25,9 +26,9 @@ const openNew=(ctx,callback)=>{
 const action=(title,key,id)=>button(title,'data-'+key+'="'+id+'"','small');
 function findRow(rows,control,key){return rows.find(row=>row.id===Number(control.dataset[key]));}
 
-function multiDialog(title,formFields,itemFields,save,done) {
-  const line=()=>'<div class="input-line">'+itemFields+button('Quitar partida','data-delete','danger')+'</div>';
-  const host=showDialog(title,formMarkup(formFields+'<div class="line-editor"><h3>Partidas</h3><div data-lines>'+line()+'</div>'+button('Agregar partida','data-add','','plus')+'</div>'));
+function multiDialog(title,formFields,itemFields,save,done,initial=[{}]) {
+  const line=(row={})=>'<div class="input-line">'+(typeof itemFields==='function'?itemFields(row):itemFields)+button('Quitar partida','data-delete','danger')+'</div>';
+  const host=showDialog(title,formMarkup(formFields+'<div class="line-editor"><h3>Partidas</h3><div data-lines>'+initial.map(line).join('')+'</div>'+button('Agregar partida','data-add','','plus')+'</div>'));
   const container=host.querySelector('[data-lines]');
   host.querySelector('[data-add]').onclick=()=>container.insertAdjacentHTML('beforeend',line());
   container.onclick=event=>{const element=event.target.closest('[data-delete]'); if(element) element.closest('.input-line').remove();};
@@ -68,7 +69,7 @@ async function menu(ctx) {
 async function purchases(ctx) {
   const [rows,suppliers]=await Promise.all([ctx.api('/purchases'),ctx.api('/suppliers')]);
   if(!ctx.active())return;
-  ctx.host.innerHTML=head('Compras','Registra entradas que actualizan existencias y costos.',button('Proveedor','data-supplier','','plus')+button('Registrar compra','data-new','primary','plus'))+
+  ctx.host.innerHTML=head('Compras','Registra entradas que actualizan existencias y costos.',button('Proveedor','data-supplier','','plus')+button('Leer ticket','data-ocr','','receipt')+button('Registrar compra','data-new','primary','plus'))+
     panel('Compras recientes',table(['Folio','Fecha','Proveedor','Partidas','Total','Pago'],rows.map(row=>[
       esc(row.folio),esc(row.purchased_on),esc(row.supplier),row.items,money(row.total_cents),badge(row.method?labelState(row.method):'Pendiente')
     ]),'Aún no hay compras'))+
@@ -76,22 +77,23 @@ async function purchases(ctx) {
   const supplier=()=>dialogForm('Nuevo proveedor',named('name','Nombre comercial')+field('contact','Contacto')+field('phone','Teléfono','',{type:'tel'})+
     field('email','Correo','',{type:'email'})+field('address','Dirección')+field('terms','Condiciones de pago')+note('notes','Notas'),
     form=>post(ctx.api,'/suppliers',parsed(form)),ctx.reload);
-  async function purchase(){
+  async function purchase(ticket={}){
     if(!suppliers.length)return supplier();
     const ingredients=ctx.can('costs.read')?await listAll(ctx,'/costs/ingredients'):await ctx.api('/inventory');
     if(!ingredients.length)return showDialog('Registrar compra',empty('Primero registra un ingrediente','Ve a Costos y recetas para crear un insumo.'));
-    multiDialog('Registrar compra',select('supplier_id','Proveedor',suppliers[0].id,nameList(suppliers))+named('folio','Folio')+
+    multiDialog('Registrar compra',select('supplier_id','Proveedor',suppliers[0].id,nameList(suppliers))+named('folio','Folio',ticket.folio)+
       date('purchased_on','Fecha')+select('method','Método de pago','',[['','Pendiente'],...methods],false),
-      select('ingredient_id','Ingrediente','',[['','Seleccionar…'],...nameList(ingredients)])+decimal('quantity','Cantidad','','.000001')+
-      select('unit','Unidad de compra','kg',units)+cash('price_cents','Total de partida antes de impuestos (MXN)')+
+      (row={})=>select('ingredient_id','Ingrediente',row.id??'',[['','Seleccionar…'],...nameList(ingredients)])+decimal('quantity','Cantidad','','.000001')+
+      select('unit','Unidad de compra',row.unit??'kg',units)+cash('price_cents','Total de partida antes de impuestos (MXN)',row.price_cents??0)+
       cash('discount_cents','Descuento (MXN)')+cash('tax_cents','Impuesto (MXN)')+field('lot','Lote')+field('expires_on','Caducidad','',{type:'date'}),
       (common,items)=>post(ctx.api,'/purchases',{...common,supplier_id:Number(common.supplier_id),method:common.method||null,items:items.map(item=>({
         ...item,ingredient_id:Number(item.ingredient_id),quantity:Number(item.quantity),price_cents:Math.round(Number(item.price_cents)*100),
         discount_cents:Math.round(Number(item.discount_cents)*100),tax_cents:Math.round(Number(item.tax_cents)*100),expires_on:item.expires_on||null
-      }))}),ctx.reload);
+      }))}),ctx.reload,ticket.matches?.length?ticket.matches:[{}]);
   }
   on(ctx.host,'[data-supplier]',supplier);
-  on(ctx.host,'[data-new]',purchase);
+  on(ctx.host,'[data-new]',()=>purchase());
+  on(ctx.host,'[data-ocr]',()=>receiptDialog(ctx,purchase));
   await openNew(ctx,purchase);
 }
 async function inventory(ctx) {
@@ -149,7 +151,7 @@ async function pos(ctx) {
     const row=await ctx.api('/orders/'+id);
     const step=nextOrder[row.state];
     const unpaid=row.total_cents-row.paid_cents;
-    const controls=(step&&(row.state!=='delivered'||canPay&&unpaid===0)?button(step[1],'data-progress','primary'):'')+
+    const controls=(!['closed','cancelled'].includes(row.state)?button(row.customer_id?'Cambiar cliente vinculado':'Vincular cliente','data-link-customer','','users'):'')+(step&&(row.state!=='delivered'||canPay&&unpaid===0)?button(step[1],'data-progress','primary'):'')+
       (canPay&&unpaid>0&&!['pending','cancelled','closed'].includes(row.state)?button('Registrar pago','data-pay','','banknote'):'')+
       (['pending','accepted','preparing','ready'].includes(row.state)&&row.paid_cents===0?button('Cancelar','data-cancel','danger'):'')+
       button('Imprimir ticket','data-print','','receipt');
@@ -162,6 +164,15 @@ async function pos(ctx) {
     on(host,'[data-progress]',()=>patchOrder(ctx,'/orders',row,step[0]).then(finish));
     on(host,'[data-cancel]',()=>dialogForm('Cancelar pedido',named('reason','Motivo'),form=>patchOrder(ctx,'/orders',row,'cancelled',parsed(form).reason),ctx.reload,'Confirmar cancelación'));
     on(host,'[data-print]',()=>window.print());
+    on(host,'[data-link-customer]',()=>{
+      const finder=showDialog('Vincular cliente',formMarkup(field('phone','Teléfono registrado',row.phone,{type:'tel',required:true}),'Buscar cliente'));
+      const form=finder.querySelector('form');
+      submit(form,control=>ctx.api('/customers/lookup?phone='+encodeURIComponent(control.elements.phone.value)),customer=>{
+        if(!customer){form.querySelector('.form-error').textContent='No hay un cliente registrado con ese teléfono.';return;}
+        dialogForm('Vincular cliente','<p class="full">Asociar el pedido #'+id+' con '+esc(customer.name)+'.</p>',
+          ()=>post(ctx.api,'/orders/'+id+'/customer',{customer_id:customer.id,version:row.version}),ctx.reload,'Confirmar vínculo');
+      });
+    });
     on(host,'[data-pay]',()=>{
       const requestId=crypto.randomUUID();
       return dialogForm('Registrar pago',select('method','Método',row.method,methods)+cash('cents','Importe (MXN)',unpaid)+
@@ -241,7 +252,7 @@ async function finance(ctx) {
   const totals=chart.reduce((sum,row)=>[sum[0]+row.income,sum[1]+row.expense],[0,0]);
   ctx.host.innerHTML=head('Finanzas','Ingresos y egresos registrados en los últimos siete días.',button('Registrar movimiento','data-new','primary','plus'))+
     '<div class="metric-grid">'+metric('Ingresos',money(totals[0]))+metric('Egresos',money(totals[1]))+metric('Flujo neto',money(totals[0]-totals[1]))+'</div>'+
-    panel('Movimientos',table(['Fecha','Tipo','Categoría','Concepto','Método','Importe'],rows.map(row=>[
+    panel('Movimientos','<p><a class="btn small" href="/api/reports/finance.csv">Descargar CSV</a></p>'+table(['Fecha','Tipo','Categoría','Concepto','Método','Importe'],rows.map(row=>[
       esc(row.booked_on),stateBadge(row.type),esc(row.category),esc(row.description),esc(labelState(row.method)),money(row.cents)
     ]),'Aún no hay movimientos financieros'));
   const create=()=>dialogForm('Registrar movimiento',select('type','Tipo','expense',[['expense','Egreso'],['income','Ingreso']])+

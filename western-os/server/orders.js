@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { audit, transaction } from './db.js';
 import { D, createCostReader, rounded } from './costs.js';
 import { cents, changed, digest, found, HttpError, id, label, localDay, pathId, requirePermission, text, versioned } from './core.js';
+import { accrueLoyalty } from './customers.js';
 import { moveStock } from './supply.js';
 
 const methods = z.enum(['cash','card','transfer']);
@@ -80,7 +81,7 @@ const transitions = {
 };
 const kitchenTransitions = { accepted:'preparing', preparing:'ready' };
 
-function transition(db,user,orderId,input,mode) {
+function transition(db,config,user,orderId,input,mode) {
   const branch = user.branch_id;
   return transaction(db, () => {
     const order = orderFor(db,branch,orderId);
@@ -113,6 +114,7 @@ function transition(db,user,orderId,input,mode) {
     }
     changed(db.prepare('UPDATE orders SET state=?,version=version+1 WHERE id=? AND version=?').run(input.state,orderId,input.version));
     db.prepare('INSERT INTO order_history(order_id,state,user_id,reason) VALUES (?,?,?,?)').run(orderId,input.state,user.id,input.reason);
+    if (input.state==='closed') accrueLoyalty(db,config,user,{...order,state:'closed'});
     audit(db,user,'change-state','order',orderId,{ from:order.state,to:input.state });
     return { state:input.state,version:input.version+1 };
   });
@@ -176,14 +178,14 @@ export function ordersRouter(db,config) {
     res.json({ ...output,items,payments,paid_cents:paidFor(db,row.id) });
   });
   router.post('/orders',orders,(req,res) => res.status(201).json(createOrder(db,config,req.body,req.user)));
-  router.patch('/orders/:id/state',orders,(req,res) => res.json(transition(db,req.user,pathId.parse(req.params.id),transitionInput.parse(req.body),'pos')));
+  router.patch('/orders/:id/state',orders,(req,res) => res.json(transition(db,config,req.user,pathId.parse(req.params.id),transitionInput.parse(req.body),'pos')));
   router.get('/kitchen',kitchen,(req,res) => {
     const rows = db.prepare(`SELECT o.id,o.channel,o.state,o.notes,o.version,o.created_at,t.name AS table_name
       FROM orders o LEFT JOIN restaurant_tables t ON t.id=o.table_id WHERE o.branch_id=? AND o.state IN ('accepted','preparing','ready') ORDER BY o.id LIMIT 150`).all(req.user.branch_id);
     const items = db.prepare('SELECT name,quantity,notes FROM order_items WHERE order_id=? ORDER BY id');
     res.json(rows.map(row => ({ ...row,items:items.all(row.id) })));
   });
-  router.patch('/kitchen/:id/state',kitchen,(req,res) => res.json(transition(db,req.user,pathId.parse(req.params.id),transitionInput.parse(req.body),'kitchen')));
+  router.patch('/kitchen/:id/state',kitchen,(req,res) => res.json(transition(db,config,req.user,pathId.parse(req.params.id),transitionInput.parse(req.body),'kitchen')));
   router.post('/orders/:id/payments',cash,(req,res) => {
     const value = paymentInput.parse(req.body);
     const user = req.user;

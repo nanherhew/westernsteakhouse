@@ -1,4 +1,4 @@
-import { $,badge,button,empty,esc,field,formMarkup,labelState,link,money,mxDay,panel,parsed,submit } from './admin/ui.js';
+import { $,badge,button,empty,esc,field,formMarkup,labelState,link,money,mxDay,panel,parsed,submit,table } from './admin/ui.js';
 
 const main=$('#content');
 const route=location.pathname;
@@ -123,6 +123,16 @@ async function tracking(){
   };
   await update();
 }
+async function rewards(){
+  const key=location.hash.slice(1);
+  main.innerHTML=title('Western Rewards','Consulta tu saldo y las recompensas disponibles.');
+  if(!/^[\w-]{43}$/.test(key)){main.innerHTML+=panel('Tarjeta digital','<p>Abre el enlace individual que te entregó el restaurante.</p>');return;}
+  const result=await api('/rewards',{key});
+  const movement={earned:'Acumulación',adjusted:'Ajuste',redeemed:'Canje'};
+  main.innerHTML+=panel(result.name,'<p class="customer-status"><strong>'+result.points+'</strong> puntos disponibles</p>')+
+    panel('Recompensas',table(['Recompensa','Puntos'],result.rewards.map(row=>[esc(row.name)+'<br>'+esc(row.description),row.points]),'Todavía no hay recompensas'))+
+    panel('Historial',table(['Fecha','Movimiento','Puntos'],result.history.map(row=>[esc(row.created_at.slice(0,10)),esc(movement[row.type]||row.type),row.points]),'Todavía no hay movimientos'));
+}
 const stateBadge=status=>badge(labelState(status),['ready','delivered','closed'].includes(status)?'good':'warning');
-Promise.resolve().then(()=>route==='/reservar'?reserve():route==='/contacto'?contact():route==='/seguimiento'?tracking():renderMenu())
+Promise.resolve().then(()=>route==='/reservar'?reserve():route==='/contacto'?contact():route==='/seguimiento'?tracking():route==='/recompensas'?rewards():renderMenu())
   .catch(error=>{main.innerHTML=title('Servicio temporalmente no disponible',error.message)+link('Volver al inicio','/','arrow-right');});

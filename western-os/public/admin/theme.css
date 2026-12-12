@@ -53,3 +53,4 @@ dialog{padding:0;border:1px solid var(--line);border-radius:12px;background:var(
 @media print{.sidebar,.topbar,.bottom-nav,button{display:none!important}.shell{margin:0}.workspace{padding:0}body,dialog{color:#111;background:#fff}.panel{border:0}}
 @media print{body:has(dialog[open]) .shell{display:none}dialog[open]{position:static;width:auto;max-width:none;max-height:none;overflow:visible;border:0;box-shadow:none;margin:0}dialog::backdrop{display:none}.dialog-head{position:static}.table th,.table td{color:#111}}
 @media(max-width:790px){.breadcrumbs{min-width:0}.breadcrumbs b{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.top-actions{flex:none}}
+.receipt-canvas{display:block;max-width:100%;max-height:280px;object-fit:contain;margin:auto;border:1px solid var(--line);border-radius:6px}

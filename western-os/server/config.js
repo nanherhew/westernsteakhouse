@@ -28,6 +28,6 @@ export function configFromEnv(env = process.env) {
     secure: appURL.protocol === 'https:', production, secret, googleId, trustProxy,
     ownerEmail: (env.OWNER_EMAIL || '').trim().toLowerCase(),
     ownerSub: (env.OWNER_GOOGLE_SUB || '').trim(),
-    databasePath, zone
+    databasePath, zone, ocrEnabled: env.OCR_ENABLED === '1', ocrLanguage: env.OCR_LANGUAGE === 'spa' ? 'spa' : 'eng'
   };
 }

@@ -11,6 +11,7 @@ const views={
   inventario:{ label:'Inventario',icon:'box',permissions:['inventory.read'],group:'Administración',load:()=>import('./operations.js') },
   finanzas:{ label:'Finanzas',icon:'wallet',permissions:['finance.manage'],group:'Administración',load:()=>import('./operations.js') },
   consultas:{ label:'Consultas',icon:'inbox',permissions:['contact.manage'],group:'Administración',load:()=>import('./operations.js') },
+  clientes:{ label:'Clientes y lealtad',icon:'users',permissions:['customers.manage','loyalty.manage'],group:'Administración',load:()=>import('./customers.js') },
   ajustes:{ label:'Configuración',icon:'settings',permissions:['settings.manage','users.manage','audit.read'],group:'Sistema',load:()=>import('./operations.js') }
 };
 const state={ user:null,view:null,controller:null,seq:0,cleanup:null,alerts:[],theme:'dark',range:'week',custom:{},branch:'Cárdenas' };

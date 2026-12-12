@@ -7,8 +7,10 @@ import { join, resolve } from 'node:path';
 import { ZodError } from 'zod';
 import { accessRouter, authRouter, protectWrite, sameOrigin, sessionMiddleware } from './auth.js';
 import { HttpError } from './core.js';
+import { customersRouter } from './customers.js';
 import { costRouter } from './costs.js';
 import { supplyRouter } from './supply.js';
+import { ocrRouter } from './ocr.js';
 import { ordersRouter } from './orders.js';
 import { publicRouter, serviceRouter } from './service.js';
 
@@ -34,7 +36,8 @@ export function createApp(db, config, { verifyGoogle, sourceArchive } = {}) {
       objectSrc:["'none'"], frameAncestors:["'none'"], upgradeInsecureRequests:config.secure?[]:null
     } }
   }));
-  app.use(express.json({ limit:'64kb' }));
+  const parseJSON=express.json({ limit:'64kb' });
+  app.use((req,res,next)=>req.path==='/api/purchases/ocr'&&req.method==='POST'?next():parseJSON(req,res,next));
   app.use('/api',(_,res,next)=>{res.set('Cache-Control','no-store');next();},sameOrigin(config));
   app.use(sessionMiddleware(db,config));
   app.get('/healthz',(_req,res)=>{db.prepare('SELECT 1').get();res.json({status:'ok'});});
@@ -50,7 +53,7 @@ export function createApp(db, config, { verifyGoogle, sourceArchive } = {}) {
   });
   for (const filename of ['style.css','script.js']) app.get('/'+filename,(_req,res)=>res.sendFile(join(siteRoot,filename)));
   app.use('/assets',express.static(join(siteRoot,'assets'),{index:false,dotfiles:'deny',maxAge:'1d'}));
-  for (const page of ['/menu','/pedido','/reservar','/contacto','/seguimiento']) {
+  for (const page of ['/menu','/pedido','/reservar','/contacto','/seguimiento','/recompensas']) {
     app.get(page,(_req,res)=>res.sendFile(join(publicRoot,'customer.html')));
   }
   app.get('/login',(req,res)=>{
@@ -70,7 +73,7 @@ export function createApp(db, config, { verifyGoogle, sourceArchive } = {}) {
   app.use('/api', (req,res,next) => req.user?next():next(new HttpError(401,'Inicia sesión para continuar.')),protectWrite);
   app.use('/api/access',accessRouter(db));
   app.use('/api/costs',costRouter(db));
-  app.use('/api',supplyRouter(db,config),ordersRouter(db,config),serviceRouter(db,config));
+  app.use('/api',customersRouter(db,config),supplyRouter(db,config),ocrRouter(db,config),ordersRouter(db,config),serviceRouter(db,config));
   // Exact vendor paths keep the source tree and node_modules outside the web root.
   app.get('/vendor/chart.js',(_req,res)=>res.sendFile(join(appRoot,'node_modules/chart.js/dist/chart.umd.min.js')));
   app.get('/vendor/icons.svg',(_req,res)=>res.sendFile(join(publicRoot,'admin/icons.svg')));

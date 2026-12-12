@@ -19,7 +19,7 @@ npm test
 npm start
 ```
 
-Abre `http://localhost:3000/`. El enlace **Iniciar sesión** abre `/login`. La app mostrará un aviso si falta configurar Google. La base de datos vacía no incluye ventas, mesas, usuarios de muestra ni productos inventados. Para detener el servidor usa Ctrl+C. Con `npm run dev` se reinicia al guardar cambios del servidor.
+Abre `http://localhost:3000/`. El enlace **Iniciar sesión** abre `/login`. La app mostrará un aviso si falta configurar Google. La instalación comienza con una base de datos sin ventas, mesas, usuarios de muestra ni productos de ejemplo. Para detener el servidor usa Ctrl+C. Con `npm run dev` se reinicia al guardar cambios del servidor.
 
 ## Configuración
 
@@ -36,6 +36,7 @@ Abre `http://localhost:3000/`. El enlace **Iniciar sesión** abre `/login`. La a
 | `DATABASE_PATH` | Archivo SQLite fuera del sitio servido. Monta un volumen persistente en producción. |
 | `BRANCH_TIME_ZONE` | Zona horaria de los informes y reservaciones. El valor inicial es `America/Mexico_City`. |
 | `TRUST_PROXY_HOPS` | Saltos del proxy inverso bajo tu control. Por defecto, cero. |
+| `OCR_ENABLED`, `OCR_LANGUAGE` | Activa el lector de tickets con `OCR_ENABLED=1`. Instala Tesseract 5 en el servidor y el paquete de idioma `spa`, o configura `eng` si ese es el idioma disponible. |
 | `NODE_ENV` | Usa `production` con un origen HTTPS. |
 
 [Configurar acceso de Google](docs/GOOGLE-AUTH.md) · [Código y API](docs/API.md) · [Despliegue](docs/DEPLOYMENT.md) · [Avance](PROGRESS.md)

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
+import { publicCard } from './customers.js';
 import { audit, transaction } from './db.js';
 import { createCostReader, recipeView } from './costs.js';
 import { createOrder, publishedMenu, trackOrder } from './orders.js';
@@ -32,6 +33,7 @@ export function publicRouter(db,config) {
     const { key } = z.object({ key:z.string().regex(/^[\w-]{43}$/) }).parse(req.body);
     res.json(trackOrder(db,key));
   });
+  router.post('/rewards',publicLimit(30,5),(req,res) => res.json(publicCard(db,config,req.body?.key)));
   router.post('/reservations',createLimit,(req,res) => {
     const value = reserve.parse(req.body);
     checkHoneypot(value);
@@ -67,6 +69,12 @@ const financialSQL = `SELECT booked_on AS day,
   SUM(CASE WHEN type='expense' THEN cents ELSE 0 END) AS expense,
   SUM(CASE WHEN category='Venta' AND order_payment_id IS NOT NULL THEN cents ELSE 0 END) AS sales
   FROM financial_transactions WHERE branch_id=? AND booked_on BETWEEN ? AND ? GROUP BY booked_on ORDER BY booked_on`;
+
+function csvCell(value) {
+  const cell=String(value ?? '');
+  const safe=typeof value==='string' && /^[\s]*[=+@-]|^[\t\r\n]/u.test(cell) ? "'" + cell : cell;
+  return '"' + safe.replaceAll('"','""') + '"';
+}
 
 export function serviceRouter(db,config) {
   const router = Router();
@@ -141,6 +149,18 @@ export function serviceRouter(db,config) {
       .all(req.user.branch_id,from,to);
     const chart=db.prepare(financialSQL).all(req.user.branch_id,from,to);
     res.json({rows,chart});
+  });
+  router.get('/reports/finance.csv',finance,(req,res)=>{
+    const {from,to}=filters(req,config.zone);
+    const rows=db.prepare(`SELECT booked_on,type,category,description,method,cents FROM financial_transactions
+      WHERE branch_id=? AND booked_on BETWEEN ? AND ? ORDER BY booked_on,id`).iterate(req.user.branch_id,from,to);
+    res.attachment('western-finanzas-'+from+'-'+to+'.csv').type('text/csv; charset=utf-8');
+    res.write('\uFEFF' + ['Fecha','Tipo','Categoría','Concepto','Método','Importe MXN'].map(csvCell).join(',')+'\r\n');
+    for(const row of rows){
+      const amount=(row.cents/100).toFixed(2);
+      res.write([row.booked_on,row.type,row.category,row.description,row.method,amount].map(csvCell).join(',')+'\r\n');
+    }
+    res.end();
   });
   router.post('/finance',finance,(req,res) => {
     const value=z.object({type:z.enum(['income','expense']),category:label(60),description:label(250),cents:cents.min(1),booked_on:day,method:z.enum(['cash','card','transfer','other'])}).parse(req.body);

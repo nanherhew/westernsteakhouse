@@ -12,6 +12,7 @@ Todas las rutas API responden JSON y utilizan la sucursal de la sesión. Para mu
 | `GET/POST /api/costs/ingredients`; `PATCH /api/costs/ingredients/:id`; `GET /api/costs/ingredients/:id/prices` | Ingredientes, costos y precios anteriores. |
 | `GET/POST /api/costs/recipes`; `GET/PATCH /api/costs/recipes/:id`; `GET /api/costs/recipes/:id/versions` | Recetas, subrecetas e historial. |
 | `POST /api/costs/calculator`, `/promotions`, `/buffet`, `/event-estimate` | Cálculos sin escritura en la base. Cada ruta lleva prefijo `/api/costs`. |
+| `POST /api/purchases/ocr` | Lectura asistida de una imagen PNG o JPEG enviada en Base64. Devuelve texto, confianza y candidatos; la compra se registra por su ruta habitual. |
 | `GET/POST /api/suppliers`; `GET/POST /api/purchases` | Compras y proveedores. El precio de partida es su total antes de impuestos. |
 | `GET /api/inventory`; `GET /api/inventory/:id/movements`; `POST /api/inventory/:id/adjust` | Existencias, historial y conteo con valor esperado. |
 | `GET/POST /api/products`; `PATCH /api/products/:id` | Catálogo, precio y publicación. |
@@ -19,6 +20,11 @@ Todas las rutas API responden JSON y utilizan la sucursal de la sesión. Para mu
 | `GET/POST /api/orders`; `GET /api/orders/:id`; `PATCH /api/orders/:id/state` | Punto de venta. Las altas exigen un UUID en `request_id`. |
 | `GET /api/kitchen`; `PATCH /api/kitchen/:id/state` | Comandas sin datos financieros y transiciones de preparación. |
 | `POST /api/orders/:id/payments`; `GET/POST /api/cash-sessions`; `POST /api/cash-sessions/:id/close` | Pagos idempotentes, apertura y cierre de caja. |
+| `GET/POST /api/customers`; `GET/PATCH /api/customers/:id`; `POST /api/customers/:id/anonymize` | Directorio, consentimiento e historial de cliente. |
+| `GET /api/customers/lookup`; `POST /api/orders/:id/customer` | Búsqueda por teléfono y vinculación explícita con el pedido. |
+| `GET /api/loyalty`; `POST /api/loyalty/rule`, `/api/loyalty/rewards`, `/api/loyalty/identify` | Reglas, recompensas e identificación del QR. |
+| `POST /api/customers/:id/loyalty-card`, `/loyalty-revoke`, `/loyalty-redeem`; `POST /api/public/rewards` | Emisión, revocación, canje con UUID y consulta privada del cliente. |
+| `GET /api/reports/finance.csv` | Exportación de movimientos del periodo con permiso de finanzas. |
 | `GET/POST /api/finance` | Movimientos, ingresos y egresos del periodo. |
 | `GET /api/reservations`; `GET /api/reservation-tables`; `PATCH /api/reservations/:id` | Solicitudes y confirmación con capacidad de mesa. |
 | `GET /api/contact-requests`; `PATCH /api/contact-requests/:id`; `GET /api/audit` | Consultas y auditoría interna. |

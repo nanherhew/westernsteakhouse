@@ -154,3 +154,65 @@ test('pedido público al POS, comanda, stock, cobro idempotente, caja, contacto 
   const other=await publicCall('/reservations',booking);
   assert.equal((await call('/reservations/'+other.body.id,'PATCH',{version:1,state:'confirmed',table_id:table.id})).status,409);
 });
+
+test('cliente sin duplicados, vinculación voluntaria, puntos por venta cerrada, canje y revocación',async t=>{
+  const app=await harness();
+  t.after(app.close);
+  const {call}=await app.login();
+  const today=localDay(app.config.zone);
+  const input={name:'Comensal de prueba',phone:'+52 993 555 1212',email:'cliente@example.test',marketing_consent:true};
+  const customer=await call('/customers','POST',input);
+  assert.equal(customer.status,201);
+  const key=customer.body.id;
+  assert.equal((await call('/customers','POST',{...input,phone:'9935551212'})).status,409);
+  assert.equal((await call('/customers/lookup?phone=9935551212')).body.id,key);
+  const card=await call('/customers/'+key+'/loyalty-card','POST',{});
+  assert.equal(card.status,201);
+  assert.match(card.body.image,/^data:image\/png/);
+  const identify=await call('/loyalty/identify','POST',{identifier:card.body.identifier});
+  assert.equal(identify.body.id,key);
+  const view=()=>app.request('/api/public/rewards',{method:'POST',data:{key:card.body.key}});
+  assert.equal((await view()).body.points,0);
+  assert.equal((await view()).body.email,undefined);
+  assert.equal((await call('/loyalty/rule','POST',{spend_cents:1000,points:1,starts_on:today,ends_on:null,enabled:true})).status,204);
+  const reward=await call('/loyalty/rewards','POST',{name:'Recompensa de prueba',points:2,max_per_account:1,available:true,starts_on:today,ends_on:null});
+  assert.equal(reward.status,201);
+  const product=await call('/products','POST',{name:'Platillo de prueba',category:'Cortes',price_cents:4500,available:true,published:false});
+  const order=await call('/orders','POST',{request_id:randomUUID(),channel:'pickup',method:'cash',items:[{product_id:product.body.id,quantity:2}]});
+  assert.equal(order.status,201);
+  const orderId=order.body.id;
+  assert.equal((await call('/orders/'+orderId+'/customer','POST',{customer_id:key,version:1})).status,204);
+  assert.equal((await call('/cash-sessions','POST',{opening_cents:0})).status,201);
+  for(const [version,state] of [[2,'accepted'],[3,'preparing'],[4,'ready'],[5,'delivered']]){
+    assert.equal((await call('/orders/'+orderId+'/state','PATCH',{version,state})).status,200);
+  }
+  assert.equal((await call('/orders/'+orderId+'/payments','POST',{request_id:randomUUID(),cents:9000,method:'cash'})).status,201);
+  assert.equal((await view()).body.points,0);
+  assert.equal((await call('/orders/'+orderId+'/state','PATCH',{version:6,state:'closed'})).status,200);
+  assert.equal((await call('/orders/'+orderId+'/state','PATCH',{version:6,state:'closed'})).status,409);
+  assert.equal((await view()).body.points,9);
+  const redemption={request_id:randomUUID(),reward_id:reward.body.id};
+  assert.equal((await call('/customers/'+key+'/loyalty-redeem','POST',redemption)).body.balance,7);
+  assert.equal((await call('/customers/'+key+'/loyalty-redeem','POST',redemption)).body.balance,7);
+  assert.equal((await call('/customers/'+key+'/loyalty-redeem','POST',{...redemption,request_id:randomUUID()})).status,409);
+  assert.equal((await view()).body.points,7);
+  assert.equal((await call('/customers/'+key+'/loyalty-revoke','POST',{})).status,204);
+  assert.equal((await view()).status,404);
+  assert.equal((await call('/customers/'+key+'/anonymize','POST',{reason:'Solicitud verificada',version:1})).status,204);
+  assert.equal((await call('/customers/'+key)).status,404);
+  assert.equal((await call('/orders/'+orderId)).status,200);
+});
+
+test('exportación financiera restringida y escape de fórmulas CSV',async t=>{
+  const app=await harness();
+  t.after(app.close);
+  const {call}=await app.login();
+  const day=localDay(app.config.zone);
+  assert.equal((await app.request('/api/reports/finance.csv')).status,401);
+  const response=await call('/finance','POST',{description:'=1+1',type:'expense',category:'General',cents:1250,booked_on:day,method:'cash'});
+  assert.equal(response.status,201);
+  const result=await call('/reports/finance.csv');
+  assert.equal(result.status,200);
+  assert.match(result.headers.get('content-disposition'),/\.csv/);
+  assert.match(result.body,/"'=1\+1","cash","12\.50"/);
+});

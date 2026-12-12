@@ -9,3 +9,9 @@
 7. Gestiona los pedidos web desde el POS, las reservaciones desde **Reservaciones** y los formularios desde **Consultas**. La mesa se verifica por capacidad y bloque de dos horas al confirmar una reservación.
 
 El ticket del navegador documenta la venta interna. La impresión depende de la impresora configurada y del diálogo de impresión del sistema.
+
+## Tickets y lealtad
+
+En **Compras → Leer ticket**, elige una foto JPG o PNG, ajusta giro, recorte o contraste y revisa la lectura. Comprueba cantidades, costos e impuestos en el formulario antes de guardar. El modo manual funciona sin el OCR.
+
+En **Clientes y lealtad** registra un perfil y emite su tarjeta. Comparte únicamente el enlace privado de consulta con el cliente. Guarda el QR de identificación por separado porque se usa en el restaurante. Vincula el perfil al pedido antes de cerrar una venta pagada. Los puntos se calculan al cerrar, sin incluir la tarifa de entrega ni propinas. Para recompensas, confirma el canje desde el perfil.
