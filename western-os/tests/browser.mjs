@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { chromium } from 'playwright-core';
+import { harness } from './harness.js';
+
+const app=await harness();
+const output=process.env.WESTERN_SCREENSHOTS || 'test-results';
+let browser;
+try{
+  browser=await chromium.launch({ executablePath:process.env.CHROMIUM_PATH || '/usr/bin/chromium',headless:true,args:['--no-sandbox'] });
+  mkdirSync(output,{recursive:true});
+  const publicContext=await browser.newContext({reducedMotion:'reduce'});
+  const page=await publicContext.newPage();
+  const failures=[];
+  page.on('pageerror',error=>failures.push(error.message));
+  const loaded=await page.goto(app.origin+'/');
+  assert.equal(loaded.status(),200);
+  await page.locator('h1').waitFor();
+  assert.equal(await page.locator('.brand img').evaluate(img=>img.complete&&img.naturalWidth>0),true);
+  await page.goto(app.origin+'/admin');
+  assert.equal(new URL(page.url()).pathname,'/login');
+  assert.match(await page.locator('h1').textContent(),/Iniciar sesión/);
+  await page.screenshot({path:output+'/login.png'});
+  const owner=await app.login();
+  const context=await browser.newContext({reducedMotion:'reduce'});
+  await context.addCookies([{ name:'western_session',value:owner.cookie.split('=')[1],url:app.origin }]);
+  const admin=await context.newPage();
+  admin.on('pageerror',error=>failures.push(error.message));
+  const viewportSizes=[[320,568],[360,800],[390,844],[430,932],[768,1024],[1024,768],[1366,768],[1920,1080]];
+  for(const [width,height] of viewportSizes){
+    await admin.setViewportSize({width,height});
+    await admin.goto(app.origin+'/admin#inicio');
+    await admin.getByRole('heading',{name:'Centro de control'}).waitFor();
+    assert.ok(await admin.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1), 'Panel desborda en '+width);
+    await page.setViewportSize({width,height});
+    await page.goto(app.origin+'/menu');
+    await page.getByRole('heading',{name:'Menú y pedidos',exact:true}).waitFor();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1), 'Menú desborda en '+width);
+    if(width===390||width===1366)await admin.screenshot({path:output+'/panel-'+width+'.png',fullPage:true});
+    console.log('Vista pública y privada sin desbordamiento en '+width+' × '+height);
+  }
+  await admin.setViewportSize({width:390,height:844});
+  await admin.getByRole('button',{name:'Más',exact:true}).click();
+  await admin.locator('#nav-main').getByRole('link',{name:'Costos y recetas'}).click();
+  await admin.getByRole('tab',{name:'Gramaje',exact:true}).click();
+  await admin.getByRole('button',{name:'Calcular',exact:true}).click();
+  await admin.getByText('$27.00',{exact:true}).first().waitFor();
+  const product=await owner.call('/products','POST',{name:'Producto de prueba',category:'Pruebas',price_cents:9950,available:true,published:true});
+  assert.equal(product.status,201);
+  await page.goto(app.origin+'/menu');
+  await page.getByRole('button',{name:'Agregar'}).click();
+  await page.getByRole('textbox',{name:'Nombre',exact:true}).fill('Cliente de prueba');
+  await page.getByRole('textbox',{name:'Teléfono',exact:true}).fill('993 111 2222');
+  await page.getByRole('button',{name:'Enviar pedido'}).click();
+  await page.getByRole('link',{name:'Consultar estado'}).click();
+  await page.getByText('Estado actual').waitFor();
+  await page.goto(app.origin+'/reservar');
+  const future=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City'}).format(new Date(Date.now()+7*86400000));
+  await page.getByRole('textbox',{name:'Nombre',exact:true}).fill('Cliente prueba');
+  await page.getByRole('textbox',{name:'Teléfono',exact:true}).fill('993 111 2222');
+  await page.locator('[name=booked_on]').fill(future);
+  await page.locator('[name=booked_time]').fill('17:00');
+  await page.getByRole('spinbutton',{name:'Número de personas'}).fill('2');
+  await page.getByRole('button',{name:'Enviar solicitud'}).click();
+  await page.getByText('Está pendiente de confirmación.',{exact:false}).waitFor();
+  console.log('Flujos de gramaje, compra pública, seguimiento y reservación verificados en Chromium.');
+  assert.deepEqual(failures,[]);
+}finally{
+  await browser?.close();
+  await app.close();
+}

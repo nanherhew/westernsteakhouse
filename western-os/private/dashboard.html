@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#111113"><meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="/manifest.json"><link rel="apple-touch-icon" href="/admin/icon-192.png">
+  <title>Western OS · Panel de operaciones</title>
+  <link rel="stylesheet" href="/admin/theme.css">
+  <script defer src="/vendor/chart.js"></script><script type="module" src="/admin/app.js"></script>
+</head>
+<body class="admin">
+  <a class="skip" href="#main">Saltar al contenido</a>
+  <aside class="sidebar" id="sidebar" aria-label="Menú administrativo">
+    <a class="admin-brand" href="#inicio"><img src="/assets/logo-western.png" alt=""><span>WESTERN OS<small>Western Steakhouse</small></span></a>
+    <div class="branch"><span class="branch-dot"></span><span>Sucursal Cárdenas</span></div>
+    <nav id="nav-main" aria-label="Módulos"></nav>
+    <div class="sidebar-footer"><a href="/" id="website-link">Ver sitio público ↗</a><button id="signout" class="plain">Cerrar sesión</button></div>
+  </aside>
+  <div class="shell">
+    <header class="topbar">
+      <button class="icon-btn menu-trigger" id="menu-trigger" aria-label="Abrir menú" aria-controls="sidebar" aria-expanded="false"></button>
+      <div class="breadcrumbs"><span>Western OS</span><span aria-hidden="true">/</span><b id="breadcrumb">Centro de control</b></div>
+      <div class="top-actions">
+        <button class="top-search" id="search-open"><span class="search-icon"></span><span>Buscar</span><kbd>Ctrl K</kbd></button>
+        <button class="icon-btn" id="theme-toggle" aria-label="Cambiar tema"></button>
+        <button class="icon-btn" id="alert-open" aria-label="Ver alertas"></button>
+        <button class="avatar icon-btn" id="profile" aria-label="Ver perfil"></button>
+      </div>
+    </header>
+    <p class="connection" id="connection" role="status" hidden>Sin conexión con el servidor. Comprueba la red antes de volver a enviar cambios.</p>
+    <main id="main" class="workspace" tabindex="-1"><div class="skeleton" role="status">Cargando Western OS…</div></main>
+  </div>
+  <nav id="nav-mobile" class="bottom-nav" aria-label="Accesos rápidos"></nav>
+  <button class="nav-scrim" id="nav-scrim" aria-label="Cerrar menú" hidden></button>
+  <dialog id="dialog"><div class="dialog-head"><h2 id="dialog-title"></h2><button class="icon-btn" id="dialog-close" aria-label="Cerrar ventana"></button></div><div id="dialog-content"></div></dialog>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

@@ -1,0 +1,33 @@
+{
+  "name": "western-os",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.js",
+    "migrate": "node scripts/database.js migrate",
+    "dev": "node --env-file-if-exists=.env --watch server/index.js",
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "test": "node --test tests/*.test.js",
+    "backup": "node scripts/database.js backup",
+    "restore": "node scripts/database.js restore",
+    "test:browser": "node tests/browser.mjs"
+  },
+  "dependencies": {
+    "chart.js": "4.6.3",
+    "compression": "1.8.2",
+    "decimal.js": "10.6.0",
+    "express": "5.3.0",
+    "express-rate-limit": "8.7.6",
+    "google-auth-library": "10.9.1",
+    "helmet": "8.3.1",
+    "lucide": "npm:lucide-static@0.562.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.0"
+  }
+}

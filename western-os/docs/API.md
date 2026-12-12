@@ -1,0 +1,28 @@
+# API de Western OS
+
+Todas las rutas API responden JSON y utilizan la sucursal de la sesión. Para mutaciones manda JSON desde el origen configurado. Las rutas privadas requieren la cookie de sesión. Incluye el encabezado `X-CSRF-Token` que devuelve `GET /api/auth/me` en mutaciones privadas. Los precios se representan en centavos MXN, los porcentajes configurables en puntos base y las fechas civiles con `AAAA-MM-DD`.
+
+| Método con ruta | Acceso y efecto |
+| --- | --- |
+| `GET /api/auth/challenge`, `POST /api/auth/google` | Solicitud y verificación de identidad Google. El POST espera `credential`. |
+| `GET /api/auth/me`, `POST /api/auth/logout` | Perfil, permisos, token CSRF y revocación de la sesión vigente. |
+| `GET/POST /api/access/users`; `PATCH /api/access/users/:id` | El propietario lista, autoriza o actualiza cuentas. |
+| `POST /api/access/users/:id/revoke-sessions`; `GET/POST /api/access/roles` | Revocación y roles personalizados. |
+| `GET /api/dashboard?from=&to=`; `GET /api/search?q=` | Panel y búsqueda con datos filtrados por permiso. |
+| `GET/POST /api/costs/ingredients`; `PATCH /api/costs/ingredients/:id`; `GET /api/costs/ingredients/:id/prices` | Ingredientes, costos y precios anteriores. |
+| `GET/POST /api/costs/recipes`; `GET/PATCH /api/costs/recipes/:id`; `GET /api/costs/recipes/:id/versions` | Recetas, subrecetas e historial. |
+| `POST /api/costs/calculator`, `/promotions`, `/buffet`, `/event-estimate` | Cálculos sin escritura en la base. Cada ruta lleva prefijo `/api/costs`. |
+| `GET/POST /api/suppliers`; `GET/POST /api/purchases` | Compras y proveedores. El precio de partida es su total antes de impuestos. |
+| `GET /api/inventory`; `GET /api/inventory/:id/movements`; `POST /api/inventory/:id/adjust` | Existencias, historial y conteo con valor esperado. |
+| `GET/POST /api/products`; `PATCH /api/products/:id` | Catálogo, precio y publicación. |
+| `GET/POST /api/tables`; `GET/POST /api/delivery-zones` | Mesas configuradas y tarifas por zona. |
+| `GET/POST /api/orders`; `GET /api/orders/:id`; `PATCH /api/orders/:id/state` | Punto de venta. Las altas exigen un UUID en `request_id`. |
+| `GET /api/kitchen`; `PATCH /api/kitchen/:id/state` | Comandas sin datos financieros y transiciones de preparación. |
+| `POST /api/orders/:id/payments`; `GET/POST /api/cash-sessions`; `POST /api/cash-sessions/:id/close` | Pagos idempotentes, apertura y cierre de caja. |
+| `GET/POST /api/finance` | Movimientos, ingresos y egresos del periodo. |
+| `GET /api/reservations`; `GET /api/reservation-tables`; `PATCH /api/reservations/:id` | Solicitudes y confirmación con capacidad de mesa. |
+| `GET /api/contact-requests`; `PATCH /api/contact-requests/:id`; `GET /api/audit` | Consultas y auditoría interna. |
+| `GET /api/public/menu`; `POST /api/public/orders`; `POST /api/public/order-status` | Carta digital, alta de pedido y seguimiento con enlace privado. |
+| `POST /api/public/reservations`; `POST /api/public/contact` | Captura pública validada y limitada por IP. |
+
+Las listas de ingredientes y recetas admiten `q`, `page` y `limit`. Las actualizaciones de ingredientes, recetas, productos, pedidos y reservaciones exigen `version`. Los estados habituales de error son 401 para sesión ausente, 403 para acceso restringido, 404 para un registro ausente, 409 para versión o estado incompatible, 422 para entradas inválidas y 429 para límite de solicitudes. Los esquemas de Zod especifican los campos exactos en `server/`.
