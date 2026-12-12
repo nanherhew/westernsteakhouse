@@ -71,7 +71,7 @@ async function purchases(ctx) {
   if(!ctx.active())return;
   ctx.host.innerHTML=head('Compras','Registra entradas que actualizan existencias y costos.',button('Proveedor','data-supplier','','plus')+button('Leer ticket','data-ocr','','receipt')+button('Registrar compra','data-new','primary','plus'))+
     panel('Compras recientes',table(['Folio','Fecha','Proveedor','Partidas','Total','Pago'],rows.map(row=>[
-      esc(row.folio),esc(row.purchased_on),esc(row.supplier),row.items,money(row.total_cents),badge(row.method?labelState(row.method):'Pendiente')
+      esc(row.folio),esc(row.purchased_on),esc(row.supplier),row.items,money(row.total_cents),badge(row.balance_cents>0?'Pendiente '+money(row.balance_cents):row.method?labelState(row.method):'Liquidada')
     ]),'Aún no hay compras'))+
     panel('Proveedores',table(['Nombre','Contacto','Teléfono','Correo','Condiciones'],suppliers.map(row=>[esc(row.name),esc(row.contact),esc(row.phone),esc(row.email),esc(row.terms)]),'Aún no hay proveedores'));
   const supplier=()=>dialogForm('Nuevo proveedor',named('name','Nombre comercial')+field('contact','Contacto')+field('phone','Teléfono','',{type:'tel'})+
@@ -82,11 +82,11 @@ async function purchases(ctx) {
     const ingredients=ctx.can('costs.read')?await listAll(ctx,'/costs/ingredients'):await ctx.api('/inventory');
     if(!ingredients.length)return showDialog('Registrar compra',empty('Primero registra un ingrediente','Ve a Costos y recetas para crear un insumo.'));
     multiDialog('Registrar compra',select('supplier_id','Proveedor',suppliers[0].id,nameList(suppliers))+named('folio','Folio',ticket.folio)+
-      date('purchased_on','Fecha')+select('method','Método de pago','',[['','Pendiente'],...methods],false),
+      date('purchased_on','Fecha')+select('method','Método de pago','',[['','Pendiente'],...methods],false)+field('due_on','Vencimiento si es a crédito','',{type:'date'}),
       (row={})=>select('ingredient_id','Ingrediente',row.id??'',[['','Seleccionar…'],...nameList(ingredients)])+decimal('quantity','Cantidad','','.000001')+
       select('unit','Unidad de compra',row.unit??'kg',units)+cash('price_cents','Total de partida antes de impuestos (MXN)',row.price_cents??0)+
       cash('discount_cents','Descuento (MXN)')+cash('tax_cents','Impuesto (MXN)')+field('lot','Lote')+field('expires_on','Caducidad','',{type:'date'}),
-      (common,items)=>post(ctx.api,'/purchases',{...common,supplier_id:Number(common.supplier_id),method:common.method||null,items:items.map(item=>({
+      (common,items)=>post(ctx.api,'/purchases',{...common,supplier_id:Number(common.supplier_id),method:common.method||null,due_on:common.due_on||null,items:items.map(item=>({
         ...item,ingredient_id:Number(item.ingredient_id),quantity:Number(item.quantity),price_cents:Math.round(Number(item.price_cents)*100),
         discount_cents:Math.round(Number(item.discount_cents)*100),tax_cents:Math.round(Number(item.tax_cents)*100),expires_on:item.expires_on||null
       }))}),ctx.reload,ticket.matches?.length?ticket.matches:[{}]);
@@ -247,14 +247,31 @@ async function reservations(ctx) {
 }
 
 async function finance(ctx) {
-  const {rows,chart}=await ctx.api('/finance');
+  const [{rows,chart},payables]=await Promise.all([ctx.api('/finance'),ctx.api('/payables')]);
   if(!ctx.active())return;
   const totals=chart.reduce((sum,row)=>[sum[0]+row.income,sum[1]+row.expense],[0,0]);
   ctx.host.innerHTML=head('Finanzas','Ingresos y egresos registrados en los últimos siete días.',button('Registrar movimiento','data-new','primary','plus'))+
     '<div class="metric-grid">'+metric('Ingresos',money(totals[0]))+metric('Egresos',money(totals[1]))+metric('Flujo neto',money(totals[0]-totals[1]))+'</div>'+
     panel('Movimientos','<p><a class="btn small" href="/api/reports/finance.csv">Descargar CSV</a></p>'+table(['Fecha','Tipo','Categoría','Concepto','Método','Importe'],rows.map(row=>[
       esc(row.booked_on),stateBadge(row.type),esc(row.category),esc(row.description),esc(labelState(row.method)),money(row.cents)
-    ]),'Aún no hay movimientos financieros'));
+    ]),'Aún no hay movimientos financieros'))+
+    panel('Cuentas por pagar',table(['Proveedor','Folio','Vencimiento','Importe','Saldo','Acciones'],payables.accounts.map(row=>[
+      esc(row.supplier),esc(row.folio),badge(row.due_on||'Sin fecha',row.due_on&&row.due_on<payables.today&&row.balance_cents>0?'warning':''),
+      money(row.total_cents),money(row.balance_cents),action('Abrir','payable',row.id)
+    ]),'No hay compras a crédito registradas'));
+  on(ctx.host,'[data-payable]',async control=>{
+    const row=await ctx.api('/payables/'+control.dataset.payable);
+    const content=showDialog('Cuenta '+row.folio,'<p>'+esc(row.supplier)+' · Saldo '+money(row.balance_cents)+'</p>'+
+      panel('Pagos',table(['Fecha','Importe','Método','Referencia'],row.payments.map(pay=>[
+        esc(pay.paid_on),money(pay.cents),esc(labelState(pay.method)),esc(pay.reference)
+      ]),'Sin pagos'))+(row.balance_cents>0?button('Registrar abono','data-settle','primary','banknote'):''));
+    on(content,'[data-settle]',()=>{
+      const requestId=crypto.randomUUID();
+      return dialogForm('Registrar abono',cash('cents','Importe (MXN)',row.balance_cents)+date('paid_on','Fecha de pago')+
+        select('method','Método','transfer',methods)+field('reference','Referencia'),
+        form=>post(ctx.api,'/payables/'+row.id+'/payments',{...parsed(form,{cash:['cents']}),request_id:requestId}),ctx.reload);
+    });
+  });
   const create=()=>dialogForm('Registrar movimiento',select('type','Tipo','expense',[['expense','Egreso'],['income','Ingreso']])+
     date('booked_on','Fecha')+named('category','Categoría')+named('description','Concepto')+cash('cents','Importe (MXN)')+
     select('method','Método','cash',[...methods,['other','Otro']]),form=>post(ctx.api,'/finance',parsed(form,{cash:['cents']})),ctx.reload);

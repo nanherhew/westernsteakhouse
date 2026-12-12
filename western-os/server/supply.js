@@ -7,7 +7,7 @@ import { cents, day, found, HttpError, id, label, localDay, pathId, quantity, re
 const supplier = z.object({ name:label(), contact:text(120), phone:text(40), email:z.union([z.email(),z.literal('')]).default(''),
   address:text(), terms:text(), notes:text(1000) });
 const paymentMethod = z.enum(['cash','card','transfer']);
-const purchase = z.object({ supplier_id:id, folio:label(80), purchased_on:day, method:paymentMethod.nullable(),
+const purchase = z.object({ supplier_id:id, folio:label(80), purchased_on:day, method:paymentMethod.nullable(), due_on:day.nullable().default(null),
   items:z.array(z.object({ ingredient_id:id, quantity, unit:z.enum(['kg','g','l','ml','piece','box','pack','portion']),
     price_cents:cents, discount_cents:cents.default(0), tax_cents:cents.default(0), lot:text(70), expires_on:day.nullable().default(null)
   })).min(1).max(100)
@@ -39,17 +39,19 @@ export function supplyRouter(db,config) {
     });
     res.status(201).json({ id:result });
   });
-  router.get('/purchases',supply,(req,res) => res.json(db.prepare(`SELECT p.id,p.folio,p.purchased_on,p.total_cents,p.method,s.name AS supplier,
+  router.get('/purchases',supply,(req,res) => res.json(db.prepare(`SELECT p.id,p.folio,p.purchased_on,p.total_cents,p.method,p.due_on,s.name AS supplier,
+    CASE WHEN p.method IS NULL THEN p.total_cents-COALESCE((SELECT SUM(cents) FROM purchase_payments WHERE purchase_id=p.id),0) ELSE 0 END AS balance_cents,
     (SELECT COUNT(*) FROM purchase_items WHERE purchase_id=p.id) AS items FROM purchases p JOIN suppliers s ON p.supplier_id=s.id WHERE p.branch_id=? ORDER BY p.id DESC LIMIT 100`).all(req.user.branch_id)));
   router.post('/purchases',supply,(req,res) => {
     const value = purchase.parse(req.body);
     const user = req.user;
+    if (value.due_on && (value.method || value.due_on < value.purchased_on)) throw new HttpError(422,'Usa una fecha de vencimiento posterior o igual a la compra para una cuenta pendiente.');
     if (value.purchased_on > localDay(config.zone)) throw new HttpError(422,'La fecha de compra no puede ser futura.');
     const result = transaction(db,() => {
       found(db.prepare('SELECT id FROM suppliers WHERE id=? AND branch_id=?').get(value.supplier_id,user.branch_id));
       const sum = value.items.reduce((total,row) => total + row.price_cents+row.tax_cents-row.discount_cents,0);
-      const record = db.prepare('INSERT INTO purchases(branch_id,supplier_id,folio,purchased_on,total_cents,method,user_id) VALUES (?,?,?,?,?,?,?)')
-        .run(user.branch_id,value.supplier_id,value.folio,value.purchased_on,sum,value.method,user.id);
+      const record = db.prepare('INSERT INTO purchases(branch_id,supplier_id,folio,purchased_on,total_cents,method,user_id,due_on) VALUES (?,?,?,?,?,?,?,?)')
+        .run(user.branch_id,value.supplier_id,value.folio,value.purchased_on,sum,value.method,user.id,value.due_on);
       const insert = db.prepare('INSERT INTO purchase_items(purchase_id,ingredient_id,quantity,price_cents,tax_cents,discount_cents,unit,lot,expires_on) VALUES (?,?,?,?,?,?,?,?,?)');
       const latest = db.prepare('SELECT MAX(purchased_on) AS latest FROM ingredient_prices WHERE ingredient_id=?');
       for (const row of value.items) {

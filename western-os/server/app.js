@@ -12,9 +12,10 @@ import { costRouter } from './costs.js';
 import { supplyRouter } from './supply.js';
 import { ocrRouter } from './ocr.js';
 import { ordersRouter } from './orders.js';
+import { payablesRouter } from './payables.js';
 import { publicRouter, serviceRouter } from './service.js';
 
-export function createApp(db, config, { verifyGoogle, sourceArchive } = {}) {
+export function createApp(db, config, { verifyGoogle, sourceArchive, panelCapture } = {}) {
   const app=express();
   const appRoot=fileURLToPath(new URL('../', import.meta.url));
   const siteRoot=resolve(appRoot,'..');
@@ -73,11 +74,12 @@ export function createApp(db, config, { verifyGoogle, sourceArchive } = {}) {
   app.use('/api', (req,res,next) => req.user?next():next(new HttpError(401,'Inicia sesión para continuar.')),protectWrite);
   app.use('/api/access',accessRouter(db));
   app.use('/api/costs',costRouter(db));
-  app.use('/api',customersRouter(db,config),supplyRouter(db,config),ocrRouter(db,config),ordersRouter(db,config),serviceRouter(db,config));
+  app.use('/api',customersRouter(db,config),supplyRouter(db,config),ocrRouter(db,config),ordersRouter(db,config),payablesRouter(db,config),serviceRouter(db,config));
   // Exact vendor paths keep the source tree and node_modules outside the web root.
   app.get('/vendor/chart.js',(_req,res)=>res.sendFile(join(appRoot,'node_modules/chart.js/dist/chart.umd.min.js')));
   app.get('/vendor/icons.svg',(_req,res)=>res.sendFile(join(publicRoot,'admin/icons.svg')));
   if (sourceArchive) app.get('/descargar',(_req,res)=>res.download(sourceArchive,'western-os-fundacion.zip'));
+  if (panelCapture) app.get('/captura-panel',(_req,res)=>res.sendFile(panelCapture));
   app.use(express.static(publicRoot,{index:false,dotfiles:'deny',maxAge:0}));
   app.use((req,res,next)=>next(new HttpError(404,'La página solicitada no existe.')));
   app.use((error,req,res,next)=>{

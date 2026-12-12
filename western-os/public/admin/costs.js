@@ -192,10 +192,19 @@ export async function render(ctx) {
   const write=ctx.can('costs.write');
   ctx.host.innerHTML=head('Costos y recetas','Controla insumos, rendimiento y precios de referencia.',
     write && (current==='ingredients'||current==='recipes')?button(current==='ingredients'?'Nuevo ingrediente':'Nueva receta','id="new-cost"','primary','plus'):'','WESTERN COST MANAGER')+
-    '<div class="tabs" role="tablist" aria-label="Costos">'+tabs.map(([key,label])=>'<button type="button" role="tab" aria-controls="cost-panel" id="cost-tab-'+key+'" aria-selected="'+(current===key)+'" data-tab="'+key+'">'+label+'</button>').join('')+
+    '<div class="tabs" role="tablist" aria-label="Costos">'+tabs.map(([key,label])=>'<button type="button" role="tab" aria-controls="cost-panel" id="cost-tab-'+key+'" aria-selected="'+(current===key)+'" tabindex="'+(current===key?0:-1)+'" data-tab="'+key+'">'+label+'</button>').join('')+
     '</div><section class="panel" id="cost-panel" role="tabpanel" aria-labelledby="cost-tab-'+current+'"></section>';
   const container=$('#cost-panel');
-  ctx.host.querySelectorAll('[data-tab]').forEach(control=>control.onclick=()=>{current=control.dataset.tab;filter='';ctx.reload();});
+  const controls=[...ctx.host.querySelectorAll('[data-tab]')];
+  for(const [index,control] of controls.entries()){
+    control.onclick=()=>{current=control.dataset.tab;filter='';ctx.reload();};
+    control.onkeydown=event=>{
+      const next={ ArrowRight:(index+1)%controls.length,ArrowLeft:(index+controls.length-1)%controls.length,Home:0,End:controls.length-1 }[event.key];
+      if(next===undefined)return;
+      event.preventDefault();
+      controls[next].focus();
+    };
+  }
   const add=$('#new-cost');
   if(add) add.onclick=()=>current==='ingredients'?ingredientDialog(ctx):recipeDialog(ctx).catch(error=>showDialog('Recetas',esc(error.message)));
   if(current==='calc') return calculator(ctx,container);

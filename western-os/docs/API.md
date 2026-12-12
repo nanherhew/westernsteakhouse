@@ -24,6 +24,7 @@ Todas las rutas API responden JSON y utilizan la sucursal de la sesión. Para mu
 | `GET /api/customers/lookup`; `POST /api/orders/:id/customer` | Búsqueda por teléfono y vinculación explícita con el pedido. |
 | `GET /api/loyalty`; `POST /api/loyalty/rule`, `/api/loyalty/rewards`, `/api/loyalty/identify` | Reglas, recompensas e identificación del QR. |
 | `POST /api/customers/:id/loyalty-card`, `/loyalty-revoke`, `/loyalty-redeem`; `POST /api/public/rewards` | Emisión, revocación, canje con UUID y consulta privada del cliente. |
+| `GET /api/payables`; `GET /api/payables/:id`; `POST /api/payables/:id/payments` | Compras pendientes, vencimientos y abonos idempotentes con UUID. |
 | `GET /api/reports/finance.csv` | Exportación de movimientos del periodo con permiso de finanzas. |
 | `GET/POST /api/finance` | Movimientos, ingresos y egresos del periodo. |
 | `GET /api/reservations`; `GET /api/reservation-tables`; `PATCH /api/reservations/:id` | Solicitudes y confirmación con capacidad de mesa. |

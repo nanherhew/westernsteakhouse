@@ -216,3 +216,29 @@ test('exportación financiera restringida y escape de fórmulas CSV',async t=>{
   assert.match(result.headers.get('content-disposition'),/\.csv/);
   assert.match(result.body,/"'=1\+1","cash","12\.50"/);
 });
+
+test('compra pendiente, abonos sin duplicación y saldo liquidado',async t=>{
+  const app=await harness();
+  t.after(app.close);
+  const {call}=await app.login();
+  const date=localDay(app.config.zone);
+  const item=(await call('/costs/ingredients','POST',ingredient)).body;
+  const supplier=(await call('/suppliers','POST',{name:'Proveedor prueba a crédito'})).body;
+  const purchase=await call('/purchases','POST',{supplier_id:supplier.id,folio:'C-1',purchased_on:date,due_on:date,method:null,
+    items:[{ingredient_id:item.id,quantity:1,unit:'kg',price_cents:7500}]});
+  assert.equal(purchase.status,201);
+  assert.equal((await call('/finance?from='+date+'&to='+date)).body.rows.length,0);
+  const purchaseId=purchase.body.id;
+  const balances=()=>call('/payables/'+purchaseId);
+  assert.equal((await balances()).body.balance_cents,7500);
+  const data={request_id:randomUUID(),cents:3000,method:'transfer',paid_on:date,reference:'AP-1'};
+  const response=await call('/payables/'+purchaseId+'/payments','POST',data);
+  assert.equal(response.status,201);
+  assert.equal(response.body.balance_cents,4500);
+  assert.equal((await call('/payables/'+purchaseId+'/payments','POST',data)).body.id,response.body.id);
+  assert.equal((await call('/payables/'+purchaseId+'/payments','POST',{...data,request_id:randomUUID(),cents:4501})).status,422);
+  assert.equal((await call('/payables/'+purchaseId+'/payments','POST',{...data,request_id:randomUUID(),cents:4500})).body.balance_cents,0);
+  assert.equal((await balances()).body.payments.length,2);
+  const finance=await call('/finance?from='+date+'&to='+date);
+  assert.equal(finance.body.chart[0].expense,7500);
+});

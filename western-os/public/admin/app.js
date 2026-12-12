@@ -38,12 +38,14 @@ async function api(path,{method='GET',data,signal}={}) {
 function setNav(open) {
   $('#sidebar').classList.toggle('open',open);
   $('#nav-scrim').hidden=!open;
-  $('#menu-trigger').setAttribute('aria-expanded',String(open));
+  const mobile=matchMedia('(max-width:790px)').matches;
+  $('#menu-trigger').setAttribute('aria-expanded',String(mobile?open:!document.body.classList.contains('sidebar-compact')));
+  $('#menu-trigger').setAttribute('aria-label',mobile?(open?'Cerrar menú':'Abrir menú'):(document.body.classList.contains('sidebar-compact')?'Expandir menú':'Colapsar menú'));
   if (open) $('#nav-main a')?.focus();
 }
 function drawNav(view) {
   const items=Object.entries(views).filter(([,value])=>permitted(...value.permissions));
-  const navLink=([key,value],mobile=false)=>'<a class="nav-link" href="#'+key+'"'+(key===view?' aria-current="page"':'')+'>'+icon(value.icon)+esc(mobile?(value.mobile||value.label):value.label)+'</a>';
+  const navLink=([key,value],mobile=false)=>'<a class="nav-link" href="#'+key+'" title="'+esc(value.label)+'"'+(key===view?' aria-current="page"':'')+'>'+icon(value.icon)+'<span>'+esc(mobile?(value.mobile||value.label):value.label)+'</span></a>';
   $('#nav-main').innerHTML=[...new Set(items.map(([,value])=>value.group))].map(group=>'<div class="nav-group"><p class="nav-heading">'+group+'</p>'+items.filter(([,value])=>value.group===group).map(item=>navLink(item)).join('')+'</div>').join('');
   $('#nav-mobile').innerHTML=items.filter(([,value])=>value.mobile).slice(0,4).map(item=>navLink(item,true)).join('')+
     '<button type="button" class="nav-link" id="more">'+icon('menu')+'Más</button>';
@@ -195,7 +197,12 @@ async function start() {
   $('#menu-trigger').innerHTML=icon('menu');
   $('#dialog-close').innerHTML=icon('x');
   $('#profile').textContent=(state.user.name || state.user.email).split(/[\s@]/).slice(0,2).map(part=>part[0]?.toUpperCase()).join('');
-  $('#menu-trigger').onclick=()=>setNav(!$('#sidebar').classList.contains('open'));
+  $('#menu-trigger').onclick=()=>{
+    if(matchMedia('(max-width:790px)').matches){setNav(!$('#sidebar').classList.contains('open'));return;}
+    const compact=document.body.classList.toggle('sidebar-compact');
+    $('#menu-trigger').setAttribute('aria-label',compact?'Expandir menú':'Colapsar menú');
+    $('#menu-trigger').setAttribute('aria-expanded',String(!compact));
+  };
   $('#nav-scrim').onclick=()=>{setNav(false);$('#menu-trigger').focus();};
   $('#dialog-close').onclick=()=>$('#dialog').close();
   $('#search-open').onclick=searchDialog;

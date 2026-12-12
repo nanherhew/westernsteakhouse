@@ -37,7 +37,10 @@ try{
     await page.goto(app.origin+'/menu');
     await page.getByRole('heading',{name:'Menú y pedidos',exact:true}).waitFor();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1), 'Menú desborda en '+width);
-    if(width===390||width===1366)await admin.screenshot({path:output+'/panel-'+width+'.png',fullPage:true});
+    if(width===390||width===1366){
+      await admin.evaluate(()=>document.fonts.ready);
+      await admin.screenshot({path:output+'/panel-'+width+'.png',fullPage:width===390});
+    }
     console.log('Vista pública y privada sin desbordamiento en '+width+' × '+height);
   }
   await admin.setViewportSize({width:390,height:844});
