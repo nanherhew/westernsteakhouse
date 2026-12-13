@@ -35,6 +35,7 @@ async function configure() {
       status.textContent=error.message || 'No fue posible iniciar sesión.';
     }
   } });
-  google.accounts.id.renderButton(button,{ type:'standard',size:'large',theme:'outline',text:'signin_with',locale:'es',width:Math.min(button.clientWidth,350) });
+  const width=Math.min(button.parentElement.clientWidth,350);
+  google.accounts.id.renderButton(button,{ type:'standard',size:'large',theme:'outline',text:'signin_with',locale:'es',width });
 }
 configure().catch(error=>{status.textContent=error.message || 'No se pudo conectar con Google. Actualiza para intentar de nuevo.';});

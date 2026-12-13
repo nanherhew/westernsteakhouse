@@ -14,6 +14,18 @@ try{
   const page=await publicContext.newPage();
   const failures=[];
   page.on('pageerror',error=>failures.push(error.message));
+  await page.route('https://accounts.google.com/gsi/client',route=>route.fulfill({
+    contentType:'application/javascript',
+    body:`window.google={accounts:{id:{
+      initialize(){},
+      renderButton(target,options){
+        target.dataset.requestedWidth=String(options.width);
+        const button=document.createElement('button');
+        button.textContent='Acceder con Google';
+        target.append(button);
+      }
+    }}};`
+  }));
   const loaded=await page.goto(app.origin+'/');
   assert.equal(loaded.status(),200);
   await page.locator('h1').waitFor();
@@ -21,12 +33,21 @@ try{
   await page.goto(app.origin+'/admin');
   assert.equal(new URL(page.url()).pathname,'/login');
   assert.match(await page.locator('h1').textContent(),/Iniciar sesión/);
+  for(const width of [320,1280]){
+    await page.setViewportSize({width,height:800});
+    await page.reload();
+    await page.getByRole('button',{name:'Acceder con Google'}).waitFor();
+    const requestedWidth=Number(await page.locator('#google-button').getAttribute('data-requested-width'));
+    assert.ok(requestedWidth>=200&&requestedWidth<=350,'Ancho incorrecto del botón de Google: '+requestedWidth);
+  }
   await page.screenshot({path:output+'/login.png'});
   const owner=await app.login();
   const context=await browser.newContext({reducedMotion:'reduce'});
   await context.addCookies([{ name:'western_session',value:owner.cookie.split('=')[1],url:app.origin }]);
   const admin=await context.newPage();
   admin.on('pageerror',error=>failures.push(error.message));
+  await admin.goto(app.origin+'/login');
+  assert.equal(new URL(admin.url()).pathname,'/admin');
   const viewportSizes=[[320,568],[360,800],[390,844],[430,932],[768,1024],[1024,768],[1366,768],[1920,1080]];
   for(const [width,height] of viewportSizes){
     await admin.setViewportSize({width,height});
