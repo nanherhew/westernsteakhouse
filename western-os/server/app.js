@@ -1,7 +1,7 @@
 import express from 'express';
 import compression from 'compression';
 import helmet from 'helmet';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { ZodError } from 'zod';
@@ -20,6 +20,12 @@ export function createApp(db, config, { verifyGoogle, sourceArchive, panelCaptur
   const appRoot=fileURLToPath(new URL('../', import.meta.url));
   const siteRoot=resolve(appRoot,'..');
   const publicRoot=join(appRoot,'public');
+  const requiredFiles = ['index.html','style.css','script.js','assets/logo-western.png',
+    'western-os/public/login.html','western-os/private/dashboard.html'];
+  const missing = requiredFiles.filter(path => !existsSync(join(siteRoot,path)));
+  if (missing.length) {
+    throw new Error('Copia incompleta del repositorio. Faltan estos archivos: ' + missing.join(', '));
+  }
   app.disable('x-powered-by');
   if (config.trustProxy) app.set('trust proxy', config.trustProxy);
   app.use(compression());

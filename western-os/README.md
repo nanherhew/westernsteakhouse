@@ -4,7 +4,7 @@ Sistema de operaciones para Western Steakhouse en Cárdenas, Tabasco. Este direc
 
 ## Trabajar en GitHub
 
-Puedes revisar y editar el código en GitHub. La acción **Western OS CI** ejecuta las pruebas de servidor al abrir un pull request o subir cambios al directorio de la aplicación. GitHub Pages publica la página original y excluye `western-os/` con Jekyll. Para ejecutar Western OS desde el navegador de GitHub, puedes abrir un Codespace del repositorio cuando esté habilitado en tu cuenta. Verifica los límites de uso de Codespaces en tu cuenta.
+Puedes revisar y editar el código en GitHub. La acción **Western OS CI** ejecuta las pruebas de servidor al abrir un pull request o subir cambios al directorio de la aplicación. GitHub Pages publica la página original y excluye `western-os/` con Jekyll. Para ejecutar Western OS desde el navegador de GitHub, abre un Codespace en la rama con `.devcontainer/` y ejecuta `npm --prefix western-os start` desde la raíz. Abre el puerto **Western OS** cuando el servidor esté listo. [Configuración y comprobación del puerto](docs/DEPLOYMENT.md)
 
 Para instalar en una computadora, descarga o clona el repositorio completo. Instala [Node.js 24 LTS](https://nodejs.org/es/download). Los comandos se ejecutan desde la raíz del repositorio en una terminal Bash o PowerShell. Comprueba que `node --version` muestra `v24` y que `npm --version` responde.
 

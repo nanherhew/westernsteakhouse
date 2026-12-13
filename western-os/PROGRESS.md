@@ -1,6 +1,6 @@
 # Avance de Western OS
 
-Actualización del 12 de diciembre de 2026. Rama de trabajo `western-os/fundacion`, basada en `e1bd10e` de `nanherhew/westernsteakhouse`.
+Actualización del 13 de diciembre de 2026. Rama de trabajo `western-os/codespaces`, basada en el estado de `main` de `nanherhew/westernsteakhouse` en `8b34671` e integrada con `western-os/fundacion`.
 
 | Fase | Estado |
 | --- | --- |
@@ -35,3 +35,9 @@ La aplicación agregó `western-os/{server,database,public,private,scripts,tests
 ## Próximo hito
 
 Completar autorización OAuth, introducir un catálogo probado con el restaurante y desarrollar la siguiente fase operativa priorizada con datos de prueba.
+
+## Arranque en Codespaces
+
+La configuración de desarrollo utiliza Node.js 24 y reenvía el puerto 3000 por HTTP dentro del Codespace. GitHub usa HTTPS para la dirección externa. La instalación inicial usa ese origen al crear `.env`. El servidor verifica que tiene los archivos públicos y privados requeridos antes de comenzar a escuchar.
+
+Pasaron ocho pruebas de API y configuración, la instalación limpia con variables de Codespaces simuladas y los recorridos funcionales en Chromium en ocho tamaños de pantalla. La conexión al Codespace personal y la autenticación OAuth con una cuenta real quedan pendientes.

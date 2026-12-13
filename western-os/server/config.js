@@ -1,7 +1,17 @@
 import { resolve } from 'node:path';
 
+export function codespaceOrigin(env = process.env, port = Number(env.PORT || 3000)) {
+  const name = env.CODESPACE_NAME || '';
+  const domain = env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN || '';
+  if (env.CODESPACES !== 'true' || !/^[a-z0-9-]+$/i.test(name) ||
+      !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(domain) || !Number.isInteger(port) || port < 1 || port > 65535) {
+    return null;
+  }
+  return `https://${name}-${port}.${domain}`;
+}
+
 export function configFromEnv(env = process.env) {
-  const appURL = new URL(env.APP_URL || 'http://localhost:3000');
+  const appURL = new URL(env.APP_URL || codespaceOrigin(env) || 'http://localhost:3000');
   const production = env.NODE_ENV === 'production';
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(appURL.hostname);
   if (appURL.username || appURL.password || appURL.pathname !== '/' || appURL.search || appURL.hash ||

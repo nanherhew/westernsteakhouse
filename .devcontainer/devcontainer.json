@@ -1,0 +1,14 @@
+{
+  "name": "Western OS",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:5.2.7-24-bookworm",
+  "remoteUser": "node",
+  "forwardPorts": [3000],
+  "portsAttributes": {
+    "3000": {
+      "label": "Western OS",
+      "protocol": "http",
+      "onAutoForward": "openBrowserOnce"
+    }
+  },
+  "postCreateCommand": "npm ci --prefix western-os && npm run --prefix western-os setup"
+}
