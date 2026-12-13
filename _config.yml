@@ -1,0 +1,7 @@
+# GitHub Pages publishes the existing restaurant website.
+exclude:
+  - western-os/
+  - Gemfile
+  - Gemfile.lock
+  - node_modules
+  - vendor
