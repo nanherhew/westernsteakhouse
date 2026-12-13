@@ -2,9 +2,13 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
+import { processPointPrint } from '../server/point-printing.js';
 import { harness } from './harness.js';
 
-const app=await harness();
+const app=await harness({
+  MERCADO_PAGO_POINT_ACCESS_TOKEN:'simulated-access-token',
+  MERCADO_PAGO_POINT_TERMINAL_SUFFIX:'1421'
+});
 const output=process.env.WESTERN_SCREENSHOTS || 'test-results';
 let browser;
 try{
@@ -96,6 +100,24 @@ try{
   await page.getByRole('button',{name:'Enviar pedido'}).click();
   await page.getByRole('link',{name:'Consultar estado'}).click();
   await page.getByText('Estado actual').waitFor();
+  await admin.goto(app.origin+'/admin#pos');
+  await admin.getByRole('button',{name:'Abrir',exact:true}).click();
+  await admin.getByRole('button',{name:'Aceptar pedido'}).click();
+  await admin.getByRole('table').getByText('Aceptado',{exact:true}).waitFor();
+  await admin.getByRole('button',{name:'Abrir',exact:true}).click();
+  await admin.getByRole('status').filter({ hasText:'Comanda en espera de impresión' }).waitFor();
+
+  const now=Date.now();
+  const fetchPoint=async url=>{
+    if(url.includes('/list?')) return Response.json({ data:{ terminals:[{ id:'NEWLAND_N950__TEST1421',operating_mode:'PDV' }] } });
+    if(url.endsWith('/actions')) return Response.json({ id:'action-browser',status:'created' },{ status:201 });
+    return Response.json({ status:'processed' });
+  };
+  await processPointPrint(app.db,app.config.pointPrinter,{ now,fetchPoint });
+  await processPointPrint(app.db,app.config.pointPrinter,{ now:now+2000,fetchPoint });
+  await admin.getByRole('button',{name:'Actualizar impresión'}).click();
+  await admin.getByRole('status').filter({ hasText:'Comanda impresa' }).waitFor();
+
   await page.goto(app.origin+'/reservar');
   const future=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City'}).format(new Date(Date.now()+7*86400000));
   await page.getByRole('textbox',{name:'Nombre',exact:true}).fill('Cliente prueba');
@@ -105,7 +127,7 @@ try{
   await page.getByRole('spinbutton',{name:'Número de personas'}).fill('2');
   await page.getByRole('button',{name:'Enviar solicitud'}).click();
   await page.getByText('Está pendiente de confirmación.',{exact:false}).waitFor();
-  console.log('Flujos de gramaje, compra pública, seguimiento y reservación verificados en Chromium.');
+  console.log('Flujos de gramaje, pedido público, seguimiento, impresión de comanda y reservación verificados en Chromium.');
   assert.deepEqual(failures,[]);
 }finally{
   await browser?.close();

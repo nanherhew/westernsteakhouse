@@ -34,12 +34,18 @@ export function configFromEnv(env = process.env) {
   new Intl.DateTimeFormat('es-MX', { timeZone: zone });
   const trustProxy = Number(env.TRUST_PROXY_HOPS || 0);
   if (!Number.isInteger(trustProxy) || trustProxy < 0 || trustProxy > 10) throw new Error('TRUST_PROXY_HOPS inválido.');
+  const pointToken = (env.MERCADO_PAGO_POINT_ACCESS_TOKEN || '').trim();
+  const pointSuffix = (env.MERCADO_PAGO_POINT_TERMINAL_SUFFIX || '').trim().toUpperCase();
+  if (pointSuffix && !/^[A-Z0-9]{4,32}$/.test(pointSuffix)) {
+    throw new Error('MERCADO_PAGO_POINT_TERMINAL_SUFFIX debe contener al menos cuatro letras o números del número de serie.');
+  }
   return {
     origin: appURL.origin, port: Number(env.PORT || 3000), host: env.HOST || '0.0.0.0',
     secure: appURL.protocol === 'https:', production, secret, googleId, trustProxy,
     useCodespaceProxyAddress: !production && trustProxy === 0 && appURL.origin === forwardedOrigin,
     ownerEmail: (env.OWNER_EMAIL || '').trim().toLowerCase(),
     ownerSub: (env.OWNER_GOOGLE_SUB || '').trim(),
-    databasePath, zone, ocrEnabled: env.OCR_ENABLED === '1', ocrLanguage: env.OCR_LANGUAGE === 'spa' ? 'spa' : 'eng'
+    databasePath, zone, ocrEnabled: env.OCR_ENABLED === '1', ocrLanguage: env.OCR_LANGUAGE === 'spa' ? 'spa' : 'eng',
+    pointPrinter: pointToken && pointSuffix ? { accessToken:pointToken,suffix:pointSuffix } : null
   };
 }

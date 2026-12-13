@@ -2,6 +2,7 @@ import { createApp } from './app.js';
 import { seedIdentity } from './auth.js';
 import { configFromEnv } from './config.js';
 import { migrate, openDatabase } from './db.js';
+import { startPointPrinter } from './point-printing.js';
 
 const config=configFromEnv();
 const db=openDatabase(config.databasePath);
@@ -21,7 +22,14 @@ const server=createApp(db,config,{sourceArchive,panelCapture}).listen(config.por
     return;
   }
   console.log('Western OS listo en el puerto ' + server.address().port);
+  const stopPrinting = config.pointPrinter ? startPointPrinter(db,config.pointPrinter) : null;
+  if (stopPrinting) console.log('Impresión de comandas habilitada para la Point terminada en ' + config.pointPrinter.suffix.slice(-4));
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>{
-    if (server.listening) server.close(()=>db.close());
+    if (!server.listening) return;
+    const printingStopped = stopPrinting?.();
+    server.close(async()=>{
+      await printingStopped;
+      db.close();
+    });
   });
 });

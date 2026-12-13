@@ -6,6 +6,7 @@ import { D, createCostReader, rounded } from './costs.js';
 import { cents, changed, digest, found, HttpError, id, label, localDay, pathId, requirePermission, text, versioned } from './core.js';
 import { accrueLoyalty } from './customers.js';
 import { moveStock } from './supply.js';
+import { enqueuePointPrint, pointPrintStatus } from './point-printing.js';
 
 const methods = z.enum(['cash','card','transfer']);
 const product = z.object({ name:label(), category:label(70), description:text(500), price_cents:cents,
@@ -114,6 +115,7 @@ function transition(db,config,user,orderId,input,mode) {
     }
     changed(db.prepare('UPDATE orders SET state=?,version=version+1 WHERE id=? AND version=?').run(input.state,orderId,input.version));
     db.prepare('INSERT INTO order_history(order_id,state,user_id,reason) VALUES (?,?,?,?)').run(orderId,input.state,user.id,input.reason);
+    if (input.state==='accepted') enqueuePointPrint(db,config,order,user);
     if (input.state==='closed') accrueLoyalty(db,config,user,{...order,state:'closed'});
     audit(db,user,'change-state','order',orderId,{ from:order.state,to:input.state });
     return { state:input.state,version:input.version+1 };
@@ -175,7 +177,7 @@ export function ordersRouter(db,config) {
     const { tracking_hash,tracking_expires,request_hash,request_id,...output } = row;
     const items = db.prepare('SELECT name,quantity,price_cents,notes FROM order_items WHERE order_id=? ORDER BY id').all(row.id);
     const payments = db.prepare('SELECT method,cents,tip_cents,created_at FROM payments WHERE order_id=? ORDER BY id').all(row.id);
-    res.json({ ...output,items,payments,paid_cents:paidFor(db,row.id) });
+    res.json({ ...output,items,payments,paid_cents:paidFor(db,row.id),point_print:pointPrintStatus(db,row.id) });
   });
   router.post('/orders',orders,(req,res) => res.status(201).json(createOrder(db,config,req.body,req.user)));
   router.patch('/orders/:id/state',orders,(req,res) => res.json(transition(db,config,req.user,pathId.parse(req.params.id),transitionInput.parse(req.body),'pos')));

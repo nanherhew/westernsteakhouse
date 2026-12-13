@@ -4,6 +4,12 @@ import { receiptDialog } from './ocr.js';
 
 const methods=[['cash','Efectivo'],['card','Tarjeta'],['transfer','Transferencia']];
 const channels=[['pickup','Para recoger'],['delivery','Domicilio'],['dine-in','En restaurante'],['event','Evento']];
+const pointPrintLabels={
+  pending:'Comanda en espera de impresión.',
+  printed:'Comanda impresa.',
+  failed:'No se confirmó la impresión de toda la comanda. Revisa la Point antes de volver a imprimir.',
+  cancelled:'La impresión de la comanda se canceló.'
+};
 const change=(api,path,method,data)=>api(path,{method,data});
 const post=(api,path,data)=>change(api,path,'POST',data);
 const patch=(api,path,data)=>change(api,path,'PATCH',data);
@@ -158,12 +164,15 @@ async function pos(ctx) {
     const host=showDialog('Pedido #'+id,'<p>'+esc(row.contact_name)+' '+esc(row.phone)+'</p><p>'+esc(row.address)+'</p><p>'+esc(row.notes)+'</p>'+
       '<div class="result-grid">'+metric('Estado',labelState(row.state))+metric('Total',money(row.total_cents))+metric('Saldo',money(unpaid))+'</div>'+
       panel('Comanda',table(['Platillo','Cantidad','Precio','Nota'],row.items.map(item=>[esc(item.name),item.quantity,money(item.price_cents),esc(item.notes)])))+
+      (row.point_print?'<p role="status"><strong>Point</strong> · '+esc(pointPrintLabels[row.point_print])+'</p>':'')+
       (row.payments.length?panel('Pagos',table(['Método','Importe','Propina'],row.payments.map(payment=>[esc(labelState(payment.method)),money(payment.cents),money(payment.tip_cents)]))):'')+
-      '<div class="tools">'+controls+'</div>');
+      '<div class="tools">'+controls+
+      (row.point_print==='pending'?button('Actualizar impresión','data-refresh-print'):'')+'</div>');
     const finish=()=>{$('#dialog').close();return ctx.reload();};
     on(host,'[data-progress]',()=>patchOrder(ctx,'/orders',row,step[0]).then(finish));
     on(host,'[data-cancel]',()=>dialogForm('Cancelar pedido',named('reason','Motivo'),form=>patchOrder(ctx,'/orders',row,'cancelled',parsed(form).reason),ctx.reload,'Confirmar cancelación'));
     on(host,'[data-print]',()=>window.print());
+    on(host,'[data-refresh-print]',()=>detail(id));
     on(host,'[data-link-customer]',()=>{
       const finder=showDialog('Vincular cliente',formMarkup(field('phone','Teléfono registrado',row.phone,{type:'tel',required:true}),'Buscar cliente'));
       const form=finder.querySelector('form');
