@@ -29,7 +29,11 @@ async function configure() {
   google.accounts.id.initialize({ client_id:info.clientId,nonce:info.nonce,callback:async response => {
     status.textContent='Verificando tu cuenta…';
     try {
-      const result=await fetch('/api/auth/google',{ method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({credential:response.credential}) });
+      const result=await fetch('/api/auth/google',{
+        method:'POST',
+        headers:{'Content-Type':'application/json','X-Western-Origin':location.origin},
+        body:JSON.stringify({credential:response.credential})
+      });
       const data=await result.json();
       if (!result.ok) throw new Error(data.error);
       location.replace(data.redirect);

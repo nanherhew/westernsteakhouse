@@ -20,7 +20,13 @@ const permitted=(...keys)=>keys.some(key=>state.user?.permissions.includes(key))
 async function api(path,{method='GET',data,signal}={}) {
   let response;
   try {
-    response=await fetch('/api'+path,{ method,signal,headers:method==='GET'?{}:{'Content-Type':'application/json','X-CSRF-Token':state.user?.csrf || ''},body:data===undefined?undefined:JSON.stringify(data) });
+    response=await fetch('/api'+path,{
+      method,signal,
+      headers:method==='GET'?{}:{
+        'Content-Type':'application/json','X-CSRF-Token':state.user?.csrf || '','X-Western-Origin':location.origin
+      },
+      body:data===undefined?undefined:JSON.stringify(data)
+    });
   } catch(error) {
     if (error.name!=='AbortError') $('#connection').hidden=false;
     throw error;

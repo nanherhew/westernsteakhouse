@@ -17,11 +17,12 @@ try{
   await page.route('https://accounts.google.com/gsi/client',route=>route.fulfill({
     contentType:'application/javascript',
     body:`window.google={accounts:{id:{
-      initialize(){},
+      initialize(options){this.callback=options.callback;},
       renderButton(target,options){
         target.dataset.requestedWidth=String(options.width);
         const button=document.createElement('button');
         button.textContent='Acceder con Google';
+        button.onclick=()=>this.callback({credential:'browser-test-credential'});
         target.append(button);
       }
     }}};`
@@ -50,6 +51,13 @@ try{
     assert.ok(requestedWidth>=200&&requestedWidth<=350,'Ancho incorrecto del botón de Google: '+requestedWidth);
   }
   await page.screenshot({path:output+'/login.png'});
+  const googleReplyPromise=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/auth/google');
+  await page.getByRole('button',{name:'Acceder con Google'}).click();
+  const googleReply=await googleReplyPromise;
+  assert.equal(googleReply.status(),401);
+  const googleHeaders=await googleReply.request().allHeaders();
+  assert.equal(googleHeaders['x-western-origin'],app.origin);
+  await page.getByRole('status').filter({hasText:'Google no pudo validar este acceso'}).waitFor();
   const owner=await app.login();
   const context=await browser.newContext({reducedMotion:'reduce'});
   await context.addCookies([{ name:'western_session',value:owner.cookie.split('=')[1],url:app.origin }]);

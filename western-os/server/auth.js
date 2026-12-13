@@ -100,10 +100,16 @@ export function sameOrigin(config) {
   return (req, res, next) => {
     if (['GET','HEAD','OPTIONS'].includes(req.method)) return next();
     const origin = req.get('origin');
-    if (!origin || origin === 'null') {
-      return next(new HttpError(403, 'El servidor no recibió el origen del navegador. Abre el enlace de Western OS en una pestaña normal.'));
-    }
-    if (origin !== config.origin) {
+    // A Codespaces proxy can change Origin. Cross-origin browser requests
+    // cannot supply this app header without a CORS preflight.
+    const fetchSite = req.get('sec-fetch-site');
+    const fromCodespaceBrowser = config.useCodespaceProxyAddress &&
+      (!fetchSite || fetchSite === 'same-origin') &&
+      req.get('x-western-origin') === config.origin;
+    if (origin !== config.origin && !fromCodespaceBrowser) {
+      if (!origin || origin === 'null') {
+        return next(new HttpError(403, 'El servidor no recibió el origen del navegador. Abre el enlace de Western OS en una pestaña normal.'));
+      }
       return next(new HttpError(403, 'El origen de la solicitud no coincide con APP_URL. La dirección configurada es ' + config.origin + '.'));
     }
     if (!req.is('application/json')) {

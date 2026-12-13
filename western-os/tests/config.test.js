@@ -63,3 +63,34 @@ test('el acceso distingue un origen ausente, una dirección diferente y un forma
   assert.match(wrongFormat.body.error, /sin el formato JSON/);
   assert.equal((await send({ ...json, Origin: app.origin })).status, 422);
 });
+
+test('en Codespaces solo el navegador del propio sitio puede suplir el origen de un proxy', async t => {
+  const origin = codespaceOrigin(codespace);
+  const app = await harness({ ...codespace, APP_URL: origin });
+  const production = await harness({ ...codespace, APP_URL: origin, NODE_ENV: 'production' });
+  t.after(app.close);
+  t.after(production.close);
+
+  const accepted = { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin', 'X-Western-Origin': origin };
+  const send = (runtime, headers) => fetch(runtime.origin + '/api/auth/google', { method: 'POST', headers, body: '{}' });
+  const rewritten = { ...accepted, Origin: 'http://127.0.0.1:3000' };
+  assert.equal((await send(app, rewritten)).status, 422);
+  assert.equal((await send(app, accepted)).status, 422);
+  assert.equal((await send(app, { ...accepted, 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+  assert.equal((await send(app, { ...accepted, 'Sec-Fetch-Site': 'same-site' })).status, 403);
+  assert.equal((await send(app, { ...accepted, 'X-Western-Origin': 'https://other.example.com' })).status, 403);
+  assert.equal((await send(app, { ...accepted, 'Content-Type': 'text/plain' })).status, 403);
+  assert.equal((await send(app, { 'Content-Type': 'application/json', 'X-Western-Origin': origin })).status, 422);
+  assert.equal((await send(app, { 'Content-Type': 'application/json' })).status, 403);
+  assert.equal((await send(production, rewritten)).status, 403);
+
+  const externalPreflight = await fetch(app.origin + '/api/auth/google', {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'https://other.example.com',
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'content-type,x-western-origin'
+    }
+  });
+  assert.equal(externalPreflight.headers.get('access-control-allow-origin'), null);
+});
