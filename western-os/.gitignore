@@ -1,0 +1,6 @@
+node_modules/
+.env
+database/*.sqlite*
+database/backups/
+test-results/
+.DS_Store

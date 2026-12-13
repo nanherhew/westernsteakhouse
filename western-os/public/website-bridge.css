@@ -1,0 +1,4 @@
+.site-header .staff-link{color:#e9c68c;font-size:.85em;white-space:nowrap}
+.western-online{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;background:#24170f;padding:28px 16px;color:#f4dfb2}
+.western-online a{display:grid;place-items:center;text-align:center;padding:12px 17px;border:1px solid #90623a;min-height:44px;text-decoration:none;font-weight:700}
+.western-online a:hover,.western-online a:focus-visible{background:#a63c22;color:#fff}

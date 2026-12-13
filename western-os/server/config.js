@@ -1,0 +1,33 @@
+import { resolve } from 'node:path';
+
+export function configFromEnv(env = process.env) {
+  const appURL = new URL(env.APP_URL || 'http://localhost:3000');
+  const production = env.NODE_ENV === 'production';
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(appURL.hostname);
+  if (appURL.username || appURL.password || appURL.pathname !== '/' || appURL.search || appURL.hash ||
+      !['http:', 'https:'].includes(appURL.protocol) || (appURL.protocol === 'http:' && (!local || production))) {
+    throw new Error('APP_URL debe ser un origen HTTPS o localhost para desarrollo.');
+  }
+  const secret = env.SESSION_SECRET || '';
+  const googleId = env.GOOGLE_CLIENT_ID || '';
+  if (secret && secret.length < 32) throw new Error('SESSION_SECRET debe tener al menos 32 caracteres.');
+  if (googleId && (!/^[\w.-]+\.apps\.googleusercontent\.com$/.test(googleId) || !secret)) {
+    throw new Error('Configura GOOGLE_CLIENT_ID y un SESSION_SECRET válido.');
+  }
+  const databasePath = env.DATABASE_PATH || './database/western.sqlite';
+  const publicPaths = [resolve('public'), resolve('private')];
+  if (publicPaths.some(path => resolve(databasePath) === path || resolve(databasePath).startsWith(path + '/'))) {
+    throw new Error('DATABASE_PATH debe estar fuera de los archivos servidos.');
+  }
+  const zone = env.BRANCH_TIME_ZONE || 'America/Mexico_City';
+  new Intl.DateTimeFormat('es-MX', { timeZone: zone });
+  const trustProxy = Number(env.TRUST_PROXY_HOPS || 0);
+  if (!Number.isInteger(trustProxy) || trustProxy < 0 || trustProxy > 10) throw new Error('TRUST_PROXY_HOPS inválido.');
+  return {
+    origin: appURL.origin, port: Number(env.PORT || 3000), host: env.HOST || '0.0.0.0',
+    secure: appURL.protocol === 'https:', production, secret, googleId, trustProxy,
+    ownerEmail: (env.OWNER_EMAIL || '').trim().toLowerCase(),
+    ownerSub: (env.OWNER_GOOGLE_SUB || '').trim(),
+    databasePath, zone, ocrEnabled: env.OCR_ENABLED === '1', ocrLanguage: env.OCR_LANGUAGE === 'spa' ? 'spa' : 'eng'
+  };
+}
