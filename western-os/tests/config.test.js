@@ -43,3 +43,23 @@ test('el reenvío de Codespaces conserva el límite de acceso por conexión', as
   assert.equal(last.status, 429);
   assert.equal(loggedError.mock.callCount(), 0);
 });
+
+test('el acceso distingue un origen ausente, una dirección diferente y un formato incorrecto', async t => {
+  const app = await harness();
+  t.after(app.close);
+  const send = async headers => {
+    const response = await fetch(app.origin + '/api/auth/google', { method: 'POST', headers, body: '{}' });
+    return { status: response.status, body: await response.json() };
+  };
+  const json = { 'Content-Type': 'application/json' };
+  const missing = await send(json);
+  assert.equal(missing.status, 403);
+  assert.match(missing.body.error, /no recibió el origen/);
+  const mismatch = await send({ ...json, Origin: 'https://other.example.com' });
+  assert.equal(mismatch.status, 403);
+  assert.match(mismatch.body.error, /no coincide con APP_URL/);
+  const wrongFormat = await send({ Origin: app.origin, 'Content-Type': 'text/plain' });
+  assert.equal(wrongFormat.status, 403);
+  assert.match(wrongFormat.body.error, /sin el formato JSON/);
+  assert.equal((await send({ ...json, Origin: app.origin })).status, 422);
+});

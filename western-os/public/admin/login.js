@@ -21,6 +21,9 @@ async function configure() {
     status.textContent='El acceso con Google está pendiente de configuración.';
     return;
   }
+  if (info.origin && info.origin !== location.origin) {
+    throw new Error('Esta página se abrió en ' + location.origin + ', pero APP_URL está configurado como ' + info.origin + '. Abre la dirección configurada para continuar.');
+  }
   if (!globalThis.google?.accounts?.id) await loadGoogle();
   status.textContent='';
   google.accounts.id.initialize({ client_id:info.clientId,nonce:info.nonce,callback:async response => {

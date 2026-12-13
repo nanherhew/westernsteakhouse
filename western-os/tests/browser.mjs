@@ -33,6 +33,15 @@ try{
   await page.goto(app.origin+'/admin');
   assert.equal(new URL(page.url()).pathname,'/login');
   assert.match(await page.locator('h1').textContent(),/Iniciar sesión/);
+  const preferredOrigin=app.config.origin;
+  app.config.origin='https://western-test-3000.app.github.dev';
+  try {
+    await page.reload();
+    await page.getByRole('status').filter({hasText:'APP_URL está configurado'}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Acceder con Google'}).count(),0);
+  } finally {
+    app.config.origin=preferredOrigin;
+  }
   for(const width of [320,1280]){
     await page.setViewportSize({width,height:800});
     await page.reload();

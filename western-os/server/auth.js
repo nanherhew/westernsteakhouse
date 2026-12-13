@@ -99,8 +99,15 @@ export function sessionMiddleware(db, config) {
 export function sameOrigin(config) {
   return (req, res, next) => {
     if (['GET','HEAD','OPTIONS'].includes(req.method)) return next();
-    if (req.get('origin') !== config.origin || !req.is('application/json')) {
-      return next(new HttpError(403, 'Envía una solicitud JSON desde el origen autorizado.'));
+    const origin = req.get('origin');
+    if (!origin || origin === 'null') {
+      return next(new HttpError(403, 'El servidor no recibió el origen del navegador. Abre el enlace de Western OS en una pestaña normal.'));
+    }
+    if (origin !== config.origin) {
+      return next(new HttpError(403, 'El origen de la solicitud no coincide con APP_URL. La dirección configurada es ' + config.origin + '.'));
+    }
+    if (!req.is('application/json')) {
+      return next(new HttpError(403, 'La solicitud llegó sin el formato JSON esperado. Recarga la página e inténtalo de nuevo.'));
     }
     next();
   };
@@ -136,7 +143,7 @@ export function authRouter(db, config, verify) {
     db.prepare('DELETE FROM login_challenges WHERE expires_at<=?').run(Date.now());
     db.prepare('INSERT INTO login_challenges VALUES (?,?,?)').run(digest(challenge), nonce, Date.now() + challengeLife);
     putCookie(res, config, 'challenge', challenge, challengeLife);
-    res.json({ configured: true, clientId: config.googleId, nonce });
+    res.json({ configured: true, clientId: config.googleId, nonce, origin: config.origin });
   });
   router.post('/google', loginLimit, async (req, res) => {
     if (!config.googleId) throw new HttpError(503, 'El acceso de Google está pendiente de configuración.');

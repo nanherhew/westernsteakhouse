@@ -43,3 +43,5 @@ La configuración de desarrollo utiliza Node.js 24 y reenvía el puerto 3000 por
 Pasaron ocho pruebas de API y configuración, la instalación limpia con variables de Codespaces simuladas y los recorridos funcionales en Chromium en ocho tamaños de pantalla. La conexión al Codespace personal y la autenticación OAuth con una cuenta real quedan pendientes.
 
 El reenvío de Codespaces en desarrollo conserva los límites por dirección de la conexión. Se verificó que el aviso esperado del proxy desaparece y que el límite de inicio de sesión sigue devolviendo HTTP 429 tras 35 solicitudes. Pasaron nueve pruebas de API y configuración y los recorridos de Chromium.
+
+La pantalla de acceso ahora comprueba el origen configurado antes de cargar Google y el servidor distingue un origen ausente, una dirección diferente y una solicitud que llegó sin JSON. Pasaron diez pruebas automatizadas y las comprobaciones de Chromium. Las validaciones de origen y credenciales se mantienen.
