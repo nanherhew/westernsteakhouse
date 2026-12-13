@@ -41,3 +41,5 @@ Completar autorización OAuth, introducir un catálogo probado con el restaurant
 La configuración de desarrollo utiliza Node.js 24 y reenvía el puerto 3000 por HTTP dentro del Codespace. GitHub usa HTTPS para la dirección externa. La instalación inicial usa ese origen al crear `.env`. El servidor verifica que tiene los archivos públicos y privados requeridos antes de comenzar a escuchar.
 
 Pasaron ocho pruebas de API y configuración, la instalación limpia con variables de Codespaces simuladas y los recorridos funcionales en Chromium en ocho tamaños de pantalla. La conexión al Codespace personal y la autenticación OAuth con una cuenta real quedan pendientes.
+
+El reenvío de Codespaces en desarrollo conserva los límites por dirección de la conexión. Se verificó que el aviso esperado del proxy desaparece y que el límite de inicio de sesión sigue devolviendo HTTP 429 tras 35 solicitudes. Pasaron nueve pruebas de API y configuración y los recorridos de Chromium.

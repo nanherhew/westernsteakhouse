@@ -5,13 +5,14 @@ import { seedIdentity } from '../server/auth.js';
 import { configFromEnv } from '../server/config.js';
 import { migrate, openDatabase } from '../server/db.js';
 
-export async function harness() {
+export async function harness(configOverrides = {}) {
   const server=createServer();
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port;
   const config=configFromEnv({
     APP_URL:origin,SESSION_SECRET:randomBytes(36).toString('hex'),
-    GOOGLE_CLIENT_ID:'western-automated.apps.googleusercontent.com',OWNER_EMAIL:'owner.test@example.com',OWNER_GOOGLE_SUB:'111111111111111111111'
+    GOOGLE_CLIENT_ID:'western-automated.apps.googleusercontent.com',OWNER_EMAIL:'owner.test@example.com',OWNER_GOOGLE_SUB:'111111111111111111111',
+    ...configOverrides
   });
   const db=openDatabase(':memory:');
   migrate(db);

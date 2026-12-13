@@ -1,14 +1,12 @@
 import { Router } from 'express';
-import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { publicCard } from './customers.js';
 import { audit, transaction } from './db.js';
 import { createCostReader, recipeView } from './costs.js';
 import { createOrder, publishedMenu, trackOrder } from './orders.js';
 import { cents, changed, day, found, HttpError, id, label, localDay, pathId, requirePermission, text, versioned } from './core.js';
+import { createIpRateLimiter } from './rate-limit.js';
 
-const publicLimit = (limit, minutes) => rateLimit({ windowMs:minutes*60000,limit,standardHeaders:'draft-8',legacyHeaders:false,
-  message:{ error:'Recibimos demasiadas solicitudes. Inténtalo de nuevo en unos minutos.' } });
 const reserve = z.object({ name:label(),phone:z.string().trim().regex(/^[+\d\s()-]{8,25}$/).refine(value=>value.replace(/\D/g,'').length>=8),
   booked_on:day,booked_time:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),guests:z.number().int().min(1).max(100),notes:text(500),website:text(80) });
 const contact = z.object({ name:label(),contact:label(150),subject:label(120),message:label(2000),website:text(80) });
@@ -23,6 +21,11 @@ function dateAt(base,offset) {
 
 export function publicRouter(db,config) {
   const router = Router();
+  const publicLimit = (limit, minutes) => createIpRateLimiter(config, {
+    windowMs: minutes * 60000,
+    limit,
+    message: { error: 'Recibimos demasiadas solicitudes. Inténtalo de nuevo en unos minutos.' }
+  });
   const createLimit = publicLimit(20,15);
   router.get('/menu',publicLimit(100,5),(_req,res) => res.json(publishedMenu(db)));
   router.post('/orders',createLimit,(req,res) => {

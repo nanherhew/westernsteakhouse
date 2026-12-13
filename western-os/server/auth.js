@@ -1,10 +1,10 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
-import { rateLimit } from 'express-rate-limit';
 import { OAuth2Client } from 'google-auth-library';
 import { z } from 'zod';
 import { audit, transaction } from './db.js';
 import { digest, found, HttpError, pathId, requirePermission, token } from './core.js';
+import { createIpRateLimiter } from './rate-limit.js';
 
 const catalog = {
   'dashboard.read': 'Panel general', 'costs.read': 'Consultar costos', 'costs.write': 'Editar ingredientes y recetas',
@@ -123,7 +123,11 @@ export function authRouter(db, config, verify) {
     const ticket = await client.verifyIdToken({ idToken: credential, audience: config.googleId });
     return ticket.getPayload();
   });
-  const loginLimit = rateLimit({ windowMs: 10 * 60 * 1000, limit: 35, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Demasiados intentos. Vuelve a intentar en unos minutos.' } });
+  const loginLimit = createIpRateLimiter(config, {
+    windowMs: 10 * 60 * 1000,
+    limit: 35,
+    message: { error: 'Demasiados intentos. Vuelve a intentar en unos minutos.' }
+  });
   router.get('/challenge', loginLimit, (req, res) => {
     if (!config.googleId) return res.json({ configured: false });
     if (req.get('sec-fetch-site') === 'cross-site') throw new HttpError(403, 'Solicitud de acceso no válida.');

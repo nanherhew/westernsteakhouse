@@ -11,7 +11,8 @@ export function codespaceOrigin(env = process.env, port = Number(env.PORT || 300
 }
 
 export function configFromEnv(env = process.env) {
-  const appURL = new URL(env.APP_URL || codespaceOrigin(env) || 'http://localhost:3000');
+  const forwardedOrigin = codespaceOrigin(env);
+  const appURL = new URL(env.APP_URL || forwardedOrigin || 'http://localhost:3000');
   const production = env.NODE_ENV === 'production';
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(appURL.hostname);
   if (appURL.username || appURL.password || appURL.pathname !== '/' || appURL.search || appURL.hash ||
@@ -36,6 +37,7 @@ export function configFromEnv(env = process.env) {
   return {
     origin: appURL.origin, port: Number(env.PORT || 3000), host: env.HOST || '0.0.0.0',
     secure: appURL.protocol === 'https:', production, secret, googleId, trustProxy,
+    useCodespaceProxyAddress: !production && trustProxy === 0 && appURL.origin === forwardedOrigin,
     ownerEmail: (env.OWNER_EMAIL || '').trim().toLowerCase(),
     ownerSub: (env.OWNER_GOOGLE_SUB || '').trim(),
     databasePath, zone, ocrEnabled: env.OCR_ENABLED === '1', ocrLanguage: env.OCR_LANGUAGE === 'spa' ? 'spa' : 'eng'
