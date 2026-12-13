@@ -1,0 +1,37 @@
+# Avance de Western OS
+
+Actualización del 12 de diciembre de 2026. Rama de trabajo `western-os/fundacion`, basada en `e1bd10e` de `nanherhew/westernsteakhouse`.
+
+| Fase | Estado |
+| --- | --- |
+| 0 · Auditoría y respaldo | Archivos adjuntos respaldados. Fuente y recursos originales recuperados del repositorio. El sitio original sigue en la raíz. |
+| 1 · Infraestructura | Migraciones, SQLite, sesiones, Google Identity Services, cuentas autorizadas, roles, permisos y auditoría implementados. Pendiente configurar un cliente OAuth real y comprobar un acceso con la cuenta propietaria. |
+| 2 · Interfaz | Panel de operaciones, tema claro y oscuro, navegación móvil, buscador y alertas de datos existentes. |
+| 3 · Costos | Ingredientes, unidades, mermas, recetas, subrecetas, versiones, fichas imprimibles, simuladores de gramaje, descuentos, buffet y eventos. |
+| 4 · Compras e inventario | Proveedores, compras, historial de precios, existencias, ajustes y registro de lote/caducidad en partidas. OCR local con vista previa editable, coincidencias y confirmación humana. Pendientes órdenes de compra, comparación avanzada y balances por lote con FEFO. |
+| 5 · POS y cocina | Catálogo, mesas básicas, pedidos, estados, comandas con actualización periódica, consumo transaccional, pagos parciales y mixtos por registro, ticket del navegador y corte básico. Pendientes modificadores, transferir/dividir mesas, descuentos autorizados, devoluciones, movimientos de caja y formatos térmicos dedicados. |
+| 6 · Finanzas | Flujo de caja, ingresos, egresos y resumen por periodo. Incluye cuentas por pagar de compras con vencimiento y abonos idempotentes. Pendientes cuentas por cobrar, deudas, presupuestos, proyecciones y punto de equilibrio. |
+| 7 · Web pública | Menú digital, carrito, seguimiento, reservaciones pendientes y contacto. Pendientes publicación de fotos y promociones del catálogo, modificadores y una revisión de avisos antes de operación real. |
+| 8 · Clientes y lealtad | Directorio, consentimiento, búsqueda por teléfono, vinculación a pedidos, tarjeta revocable y QR de identificación separado, regla configurable, recompensas y canje. Pendientes niveles, vinculación de reservaciones y reglas avanzadas o reversión de puntos. |
+| 9–10 · Expansión | Pendientes personal, marketing, gestión avanzada de eventos y asignación a repartidores. Existen reservaciones y tarifas por zona. |
+| 11 · Automatización y reportes | Reglas de inventario y rentabilidad, historial operativo, ficha imprimible, CSV de finanzas y copias manuales. Pendientes motor de automatizaciones, tareas de respaldo programadas y exportaciones empresariales. |
+| 12 · Cierre de producción | Manifest y caché limitada de recursos públicos. Pendientes validaciones en dispositivos físicos, verificación real de Google, configuración de hosting y revisión de producción con el negocio. |
+
+## Decisiones
+
+- Mantener la web pública en la raíz y colocar la app en `western-os/`. GitHub Actions integra pruebas sin publicar despliegues.
+- Guardar dinero en centavos. Usar el último costo de adquisición sin impuestos separado del precio público. Capturar peso bruto equivalente y merma para calcular cantidades aprovechables.
+- Registrar el consumo al pasar a preparación. Conservar el costo y la versión de receta capturados en esa transición. Rechazar una transición si el inventario es insuficiente. Una cancelación posterior a la preparación conserva el consumo.
+- Usar SQLite para una sola instancia del servidor. El inventario combina movimientos en lugar de modificar saldos manualmente.
+
+## Comprobaciones
+
+`npm test` utiliza una base de datos independiente y un verificador inyectado de identidades de prueba. Prueba protección de rutas, permisos, revocación, cálculo de porciones, ciclos, versiones, compras, existencias, pedidos, seguimiento privado, pagos idempotentes, corte, reservaciones, lealtad, exportación CSV y abonos de compras a crédito. La lectura OCR se comprobó con una imagen de ticket sintético en Tesseract, sin registrar una compra. La firma de Google requiere validación con una cuenta real. `npm run test:browser` comprueba el panel y el sitio público con Chromium de escritorio en ocho tamaños emulados.
+
+## Archivos principales
+
+La aplicación agregó `western-os/{server,database,public,private,scripts,tests,docs}`, documentación en la raíz de la app, configuración Jekyll para excluir la app y el flujo de pruebas de GitHub Actions. Los archivos originales `index.html`, `style.css`, `script.js` y `assets/` del repositorio conservan los archivos de la revisión de partida.
+
+## Próximo hito
+
+Completar autorización OAuth, introducir un catálogo probado con el restaurante y desarrollar la siguiente fase operativa priorizada con datos de prueba.
