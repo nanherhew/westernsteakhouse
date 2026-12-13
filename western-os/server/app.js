@@ -3,7 +3,7 @@ import compression from 'compression';
 import helmet from 'helmet';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { ZodError } from 'zod';
 import { accessRouter, authRouter, protectWrite, sameOrigin, sessionMiddleware } from './auth.js';
 import { HttpError } from './core.js';
@@ -20,9 +20,9 @@ export function createApp(db, config, { verifyGoogle, sourceArchive, panelCaptur
   const appRoot=fileURLToPath(new URL('../', import.meta.url));
   const siteRoot=resolve(appRoot,'..');
   const publicRoot=join(appRoot,'public');
-  const requiredFiles = ['index.html','style.css','script.js','assets/logo-western.png',
-    'western-os/public/login.html','western-os/private/dashboard.html'];
-  const missing = requiredFiles.filter(path => !existsSync(join(siteRoot,path)));
+  const siteFiles = ['index.html','style.css','script.js','assets/logo-western.png'].map(path => join(siteRoot,path));
+  const appFiles = [join(publicRoot,'login.html'),join(appRoot,'private','dashboard.html')];
+  const missing = [...siteFiles,...appFiles].filter(path => !existsSync(path)).map(path => relative(siteRoot,path));
   if (missing.length) {
     throw new Error('Copia incompleta del repositorio. Faltan estos archivos: ' + missing.join(', '));
   }
