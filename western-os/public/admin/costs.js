@@ -1,4 +1,4 @@
-import { $,badge,button,dialogForm,empty,esc,field,formMarkup,head,metric,money,mxDay,numeric,panel,parsed,percent,showDialog,submit,table } from './ui.js';
+import { $,badge,button,dialogForm,empty,esc,field,formMarkup,head,metric,money,numeric,panel,parsed,percent,showDialog,submit,table } from './ui.js';
 
 export const units=[['kg','Kilogramo'],['g','Gramo'],['l','Litro'],['ml','Mililitro'],['piece','Pieza'],['box','Caja'],['pack','Paquete'],['portion','Porción']];
 const waste=[['none','Sin merma'],['cleaning','Limpieza'],['thawing','Descongelación'],['cooking','Cocción'],['waste','Desperdicio'],['expired','Caducidad'],['other','Otro']];
@@ -11,21 +11,36 @@ const selection=(name,title,value,list)=>field(name,title,value,{list,required:t
 const percentBody=(data,names)=>{for(const key of names) data[key]=Math.round(data[key]*100);return data;};
 const formResult = items => '<div class="result-grid">'+items.map(([key,value])=>metric(key,value)).join('')+'</div>';
 const formatTime=value=>value?.slice(0,16).replace(' ',' ') || '—';
+const draftNumber=(key,title,value,step='any',min=0,max)=>field(key,title,value??'',{type:'number',min,max,step});
+const draftMoney=(key,title,value)=>draftNumber(key,title,value==null?'':value/100,.01);
+const draftPercent=(key,title,value,min=0)=>draftNumber(key,title,value==null?'':value/100,.01,min,99.99);
+const draftSelect=(key,title,value,list)=>field(key,title,value??'',{list:[['','Por definir'],...list]});
+const draftValue=(value,scale=1)=>value===''?null:scale===100?Math.round(Number(value)*100):Number(value);
+const draftHelp='<p class="full form-help">Puedes dejar campos por definir. Al guardar verás cuáles faltan para los cálculos.</p>';
+const warningList=warnings=>warnings?.length?'<div class="full" role="status"><strong>Datos por completar</strong><ul>'+
+  warnings.map(message=>'<li>'+esc(message)+'</li>').join('')+'</ul></div>':'';
+function draftFormData(form,{ numbers=[],scaled=[],nullable=[] }={}) {
+  const data=parsed(form);
+  for (const key of numbers) data[key]=draftValue(data[key]);
+  for (const key of scaled) data[key]=draftValue(data[key],100);
+  for (const key of nullable) if (data[key]==='') data[key]=null;
+  return data;
+}
 
 function ingredientDialog(ctx,row={}) {
-  const settings=field('name','Nombre',row.name,{required:true})+field('category','Categoría',row.category,{required:true})+
+  const settings=field('name','Nombre',row.name,{required:true})+field('category','Categoría',row.category)+
     field('brand','Marca',row.brand)+field('supplier','Proveedor de referencia',row.supplier)+field('barcode','Código de barras',row.barcode)+
-    field('presentation','Presentación comercial',row.presentation)+cash('purchase_cents','Costo de compra antes de impuestos (MXN)',row.purchase_cents)+
-    num('purchase_quantity','Cantidad comprada',row.purchase_quantity || '', 'any',.000001)+
-    selection('purchase_unit','Unidad de compra',row.purchase_unit || 'kg',units)+selection('unit','Unidad de consumo',row.unit || 'g',units)+
+    field('presentation','Presentación comercial',row.presentation)+draftMoney('purchase_cents','Costo de compra antes de impuestos (MXN)',row.purchase_cents)+
+    draftNumber('purchase_quantity','Cantidad comprada',row.purchase_quantity,'any',.000001)+
+    draftSelect('purchase_unit','Unidad de compra',row.purchase_unit,units)+draftSelect('unit','Unidad de consumo',row.unit,units)+
     field('conversion_factor','Factor explícito, si aplica',row.conversion_factor ?? '',{type:'number',min:.000001,step:'any'})+
-    pct('waste_bps','Merma (%)',row.waste_bps)+selection('waste_reason','Motivo de merma',row.waste_reason || 'none',waste)+
-    pct('tax_bps','Impuesto de referencia (%)',row.tax_bps)+num('min_stock','Existencia mínima',row.min_stock || 0)+
-    field('purchased_on','Fecha de compra',row.purchased_on || mxDay(),{type:'date',required:true})+
-    field('notes','Notas',row.notes,{type:'textarea',full:true});
+    draftPercent('waste_bps','Merma (%)',row.id?row.waste_bps:0)+selection('waste_reason','Motivo de merma',row.waste_reason || 'none',waste)+
+    draftPercent('tax_bps','Impuesto de referencia (%)',row.id?row.tax_bps:0)+draftNumber('min_stock','Existencia mínima',row.id?row.min_stock:0)+
+    field('purchased_on','Fecha de compra',row.purchased_on,{type:'date'})+
+    field('notes','Notas',row.notes,{type:'textarea',full:true})+draftHelp+warningList(row.warnings);
   dialogForm(row.id?'Editar ingrediente':'Nuevo ingrediente',settings,form=>{
-    const data=percentBody(parsed(form,{number:['purchase_quantity','conversion_factor','waste_bps','tax_bps','min_stock'],
-      cash:['purchase_cents'],nullable:['conversion_factor']}),['waste_bps','tax_bps']);
+    const data=draftFormData(form,{numbers:['purchase_quantity','conversion_factor','min_stock'],
+      scaled:['purchase_cents','waste_bps','tax_bps'],nullable:['unit','purchase_unit','purchased_on']});
     if (row.id) data.version=row.version;
     return ctx.api('/costs/ingredients'+(row.id?'/'+row.id:''),{method:row.id?'PATCH':'POST',data});
   },ctx.reload);
@@ -33,7 +48,7 @@ function ingredientDialog(ctx,row={}) {
 async function ingredientHistory(ctx,row) {
   const prices=await ctx.api('/costs/ingredients/'+row.id+'/prices');
   showDialog('Historial de '+row.name,table(['Compra','Cantidad','Costo','Merma','Origen'],
-    prices.map(price=>[esc(price.purchased_on),numeric(price.purchase_quantity)+' '+esc(price.purchase_unit),money(price.purchase_cents),percent(price.waste_bps/100),
+    prices.map(price=>[esc(price.purchased_on),numeric(price.purchase_quantity)+' '+esc(price.purchase_unit),money(price.purchase_cents),percent(price.waste_bps===null?null:price.waste_bps/100),
       esc({purchase:'Compra registrada',initial:'Alta inicial','manual-update':'Ajuste manual'}[price.source] || price.source)])));
 }
 
@@ -70,21 +85,22 @@ function lineValues(form) {
 
 async function recipeDialog(ctx,row={}) {
   const [ingredients,recipes]=await Promise.all([listAll(ctx,'/costs/ingredients'),listAll(ctx,'/costs/recipes')]);
-  const components=[['','Seleccionar…'],...ingredients.map(item=>['i:'+item.id,item.name+' · '+item.unit]),
+  const components=[['','Seleccionar…'],...ingredients.map(item=>['i:'+item.id,item.name+(item.unit?' · '+item.unit:'')]),
     ...recipes.filter(item=>item.kind==='prep' && item.id!==row.id).map(item=>['r:'+item.id,item.name+' · subreceta'])];
-  const renderLine=entry=>'<div class="input-line">'+selection('component','Ingrediente o subreceta',
-    entry.ingredient_id?'i:'+entry.ingredient_id:entry.child_recipe_id?'r:'+entry.child_recipe_id:'',components)+
-    num('quantity','Cantidad',entry.quantity || '', 'any',.000001)+selection('unit','Unidad',entry.unit || 'g',units)+
-    selection('basis','Base',entry.basis || 'net',basis)+selection('classification','Tipo de costo',entry.classification || 'food',classification)+
+  const renderLine=entry=>'<div class="input-line">'+field('component','Ingrediente o subreceta',
+    entry.ingredient_id?'i:'+entry.ingredient_id:entry.child_recipe_id?'r:'+entry.child_recipe_id:'',{list:components})+
+    draftNumber('quantity','Cantidad',entry.quantity,'any',.000001)+draftSelect('unit','Unidad',entry.unit,units)+
+    draftSelect('basis','Base',entry.basis===undefined?'net':entry.basis,basis)+
+    draftSelect('classification','Tipo de costo',entry.classification===undefined?'food':entry.classification,classification)+
     button('Quitar partida','data-remove','danger')+'</div>';
-  const markup=field('name','Nombre',row.name,{required:true})+field('category','Categoría',row.category,{required:true})+
-    selection('kind','Tipo',row.kind || 'product',[['product','Platillo'],['prep','Subreceta']])+num('portions','Rendimiento en porciones',row.portions || 1,'any',.000001)+
-    cash('sale_cents','Precio de referencia con impuestos (MXN)',row.sale_cents)+pct('tax_bps','Impuesto de venta (%)',row.tax_bps)+
-    cash('extras_cents','Complementarios por lote (MXN)',row.extras_cents)+cash('variable_cents','Otros variables por porción (MXN)',row.variable_cents)+
-    pct('target_bps','Margen objetivo (%)',row.target_bps ?? 3000)+pct('food_target_bps','Food cost objetivo (%)',row.food_target_bps ?? 3000)+
+  const markup=field('name','Nombre',row.name,{required:true})+field('category','Categoría',row.category)+
+    selection('kind','Tipo',row.kind || 'product',[['product','Platillo'],['prep','Subreceta']])+draftNumber('portions','Rendimiento en porciones',row.portions,'any',.000001)+
+    draftMoney('sale_cents','Precio de referencia con impuestos (MXN)',row.sale_cents)+draftPercent('tax_bps','Impuesto de venta (%)',row.id?row.tax_bps:0)+
+    draftMoney('extras_cents','Complementarios por lote (MXN)',row.id?row.extras_cents:0)+draftMoney('variable_cents','Otros variables por porción (MXN)',row.id?row.variable_cents:0)+
+    draftPercent('target_bps','Margen objetivo (%)',row.id?row.target_bps:3000)+draftPercent('food_target_bps','Food cost objetivo (%)',row.id?row.food_target_bps:3000,.01)+
     field('description','Descripción',row.description,{full:true})+field('instructions','Preparación',row.instructions,{type:'textarea',full:true})+
     field('notes','Notas internas',row.notes,{type:'textarea',full:true})+
-    lineEditor('Partidas',row.items?.length?row.items:[{}],renderLine);
+    draftHelp+warningList(row.warnings)+lineEditor('Partidas',row.items?.length?row.items:[{}],renderLine);
   const host=showDialog(row.id?'Editar receta':'Nueva receta',formMarkup(markup));
   const form=host.querySelector('form');
   wireLines(host,renderLine);
@@ -93,16 +109,16 @@ async function recipeDialog(ctx,row={}) {
     const line=event.target.closest('.input-line');
     const [kind,value]=event.target.value.split(':');
     if(kind==='r'){line.querySelector('[name=unit]').value='portion';line.querySelector('[name=basis]').value='net';}
-    if(kind==='i') line.querySelector('[name=unit]').value=ingredients.find(item=>item.id===Number(value))?.unit || 'g';
+    if(kind==='i') line.querySelector('[name=unit]').value=ingredients.find(item=>item.id===Number(value))?.unit || '';
   });
   submit(form,formElement=>{
-    const data=percentBody(parsed(formElement,{number:['portions','tax_bps','target_bps','food_target_bps'],
-      cash:['sale_cents','extras_cents','variable_cents']}),['tax_bps','target_bps','food_target_bps']);
+    const data=draftFormData(formElement,{numbers:['portions'],
+      scaled:['sale_cents','extras_cents','variable_cents','tax_bps','target_bps','food_target_bps']});
     for (const key of ['component','quantity','unit','basis','classification']) delete data[key];
-    data.items=lineValues(formElement).map(entry=>{
+    data.items=lineValues(formElement).filter(entry=>entry.component||entry.quantity||entry.unit).map(entry=>{
       const [kind,value]=entry.component.split(':');
       return { ingredient_id:kind==='i'?Number(value):null,child_recipe_id:kind==='r'?Number(value):null,
-        unit:entry.unit,basis:entry.basis,classification:entry.classification,quantity:Number(entry.quantity) };
+        unit:entry.unit||null,basis:entry.basis||null,classification:entry.classification||null,quantity:draftValue(entry.quantity) };
     });
     if(row.id) data.version=row.version;
     return ctx.api('/costs/recipes'+(row.id?'/'+row.id:''),{method:row.id?'PATCH':'POST',data});
@@ -111,7 +127,7 @@ async function recipeDialog(ctx,row={}) {
 
 function recipeDetail(ctx,row) {
   const m=row.metrics;
-  const body=formResult([['Precio de referencia',money(m.sale_cents)],['Ingreso sin impuesto',money(m.net_cents)],['Costo directo',money(m.direct_cents)],
+  const body=warningList(row.warnings)+formResult([['Precio de referencia',money(m.sale_cents)],['Ingreso sin impuesto',money(m.net_cents)],['Costo directo',money(m.direct_cents)],
     ['Utilidad bruta',money(m.gross_profit_cents)],['Margen bruto',percent(m.gross_margin_pct)],['Food cost',percent(m.food_cost_pct)],
     ['Markup',percent(m.markup_pct)],['Contribución',money(m.contribution_cents)],['Margen de contribución',percent(m.contribution_pct)],
     ['Precio neto por food cost',money(m.suggested_by_food_cents)],['Precio neto por margen',money(m.suggested_by_margin_cents)]])+
@@ -221,12 +237,12 @@ export async function render(ctx) {
     const edit=row=>write?button('Editar','data-edit="'+row.id+'"','small'):'';
     list.innerHTML=(kind==='ingredients'
       ?table(['Ingrediente','Categoría','Compra','Costo aprovechable','Rendimiento','Acciones'],value.data.map(row=>[
-          esc(row.name),esc(row.category),money(row.purchase_cents)+'<br><span class="secondary">'+numeric(row.purchase_quantity)+' '+esc(row.purchase_unit)+'</span>',
-          '$'+numeric(row.net_unit_cents/100)+' / '+esc(row.unit),percent(row.yield_pct),
+          esc(row.name)+warningList(row.warnings),esc(row.category),money(row.purchase_cents)+'<br><span class="secondary">'+numeric(row.purchase_quantity)+' '+esc(row.purchase_unit)+'</span>',
+          row.net_unit_cents===null?'—':'$'+numeric(row.net_unit_cents/100)+' / '+esc(row.unit),percent(row.yield_pct),
           button('Historial','data-detail="'+row.id+'"','small')+edit(row)
         ]),'Todavía no hay ingredientes')
       :table(['Receta','Tipo','Costo directo','Precio','Margen bruto','Acciones'],value.data.map(row=>[
-          esc(row.name),badge(row.kind==='prep'?'Subreceta':'Platillo'),money(row.metrics.direct_cents),money(row.sale_cents),
+          esc(row.name)+(row.warnings?.length?'<br>'+badge('Datos por completar','warning'):''),badge(row.kind==='prep'?'Subreceta':'Platillo'),money(row.metrics.direct_cents),money(row.sale_cents),
           badge(percent(row.metrics.gross_margin_pct),row.metrics.below_target?'warning':''),button('Ficha','data-detail="'+row.id+'"','small')+edit(row)
         ]),'Todavía no hay recetas'))+
       '<div class="tools"><span class="secondary">'+value.total+' registros</span>'+

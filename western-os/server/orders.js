@@ -9,24 +9,63 @@ import { moveStock } from './supply.js';
 import { enqueuePointPrint, pointPrintStatus } from './point-printing.js';
 
 const methods = z.enum(['cash','card','transfer']);
+const variant = z.object({ id:id.optional(), name:label(80), price_cents:cents.nullable().default(null),
+  recipe_id:id.nullable().default(null), available:z.boolean().default(true) });
 const product = z.object({ name:label(), category:label(70), description:text(500), price_cents:cents,
-  recipe_id:id.nullable().default(null), available:z.boolean(), published:z.boolean() });
+  recipe_id:id.nullable().default(null), available:z.boolean(), published:z.boolean(),
+  variants:z.array(variant).max(50).optional() });
+const optionalId = id.nullish().transform(value => value ?? undefined);
 const orderInput = z.object({
   request_id:z.uuid(), channel:z.enum(['pickup','delivery','dine-in','event']), table_id:id.nullable().default(null),
   contact_name:text(120), phone:text(30), address:text(350), notes:text(500), method:methods,
   delivery_zone_id:id.nullable().default(null), items:z.array(z.object({
-    product_id:id, quantity:z.number().int().min(1).max(100), notes:text(200)
-  })).min(1).max(50)
+    product_id:id, quantity:z.number().int().min(1).max(100), notes:text(200), variant_id:optionalId
+  })).min(1).max(50), attendant_id:optionalId
 });
+const staffInput = z.object({ name:label(), position:label(70), serves_orders:z.boolean(), active:z.boolean().default(true) });
+const zoneInput = z.object({ name:label(100), fee_cents:cents.nullable().default(null),
+  distance_m:z.number().int().min(0).max(1000000).nullable().default(null),
+  postal_code:z.string().trim().regex(/^(?:\d{5})?$/).default(''), active:z.boolean().default(true) });
 const slidingDays = 14 * 86400000;
 const trackKey = (secret, value) => createHmac('sha256', secret).update('tracking:' + value).digest('base64url');
 const orderFor = (db,branch,id) => found(db.prepare('SELECT * FROM orders WHERE id=? AND branch_id=?').get(id,branch));
 const paidFor = (db,id) => db.prepare('SELECT COALESCE(SUM(cents),0) AS paid FROM payments WHERE order_id=?').get(id).paid;
+const attendantFor = (db,branch,staffId) => staffId ? found(db.prepare(
+  'SELECT id,name FROM staff WHERE id=? AND branch_id=? AND active=1 AND serves_orders=1').get(staffId,branch)) : null;
+
+function withVariants(db,branch,products,canEdit=false) {
+  const grouped = Map.groupBy(db.prepare(`SELECT v.id,v.product_id,v.name,v.price_cents,v.recipe_id,v.available
+    FROM product_variants v JOIN products p ON p.id=v.product_id WHERE p.branch_id=? AND v.active=1 ORDER BY v.id`).all(branch),row => row.product_id);
+  return products.map(product => {
+    const variants = grouped.get(product.id);
+    if (!variants) return product;
+    return { ...product,variants:variants.map(({ product_id,recipe_id,...row }) => canEdit ? { ...row,recipe_id } : row) };
+  });
+}
+
+function saveVariants(db,productId,branch,variants) {
+  const ids = variants.flatMap(row => row.id ? [row.id] : []);
+  if (new Set(ids).size !== ids.length || new Set(variants.map(row=>row.name.toLocaleLowerCase('es-MX'))).size !== variants.length) {
+    throw new HttpError(422,'Cada variante debe tener un nombre diferente.');
+  }
+  const current = new Set(db.prepare('SELECT id FROM product_variants WHERE product_id=? AND active=1').all(productId).map(row => row.id));
+  if (ids.some(id => !current.has(id))) throw new HttpError(422,'Una variante no pertenece al platillo.');
+  if (current.size) db.prepare('UPDATE product_variants SET active=0 WHERE product_id=? AND active=1').run(productId);
+  const findRecipe = db.prepare("SELECT id FROM recipes WHERE id=? AND branch_id=? AND kind='product'");
+  const update = db.prepare('UPDATE product_variants SET name=?,price_cents=?,recipe_id=?,available=?,active=1 WHERE id=?');
+  const insert = db.prepare('INSERT INTO product_variants(name,price_cents,recipe_id,available,product_id) VALUES (?,?,?,?,?)');
+  for (const row of variants) {
+    if (row.recipe_id) found(findRecipe.get(row.recipe_id,branch));
+    const args = [row.name,row.price_cents,row.recipe_id,Number(row.available)];
+    if (row.id) update.run(...args,row.id);
+    else insert.run(...args,productId);
+  }
+}
 
 export function publishedMenu(db) {
   const products = db.prepare('SELECT id,name,category,description,price_cents,available FROM products WHERE branch_id=1 AND published=1 ORDER BY category,name LIMIT 500').all();
-  const zones = db.prepare('SELECT id,name,fee_cents FROM delivery_zones WHERE branch_id=1 AND active=1 ORDER BY name LIMIT 150').all();
-  return { products,zones };
+  const zones = db.prepare('SELECT id,name,fee_cents FROM delivery_zones WHERE branch_id=1 AND active=1 AND fee_configured=1 ORDER BY name LIMIT 150').all();
+  return { products:withVariants(db,1,products),zones };
 }
 
 export function createOrder(db, config, input, user = null) {
@@ -34,6 +73,7 @@ export function createOrder(db, config, input, user = null) {
   const branch = user?.branch_id ?? 1;
   const online = !user;
   if (online && !config.secret) throw new HttpError(503,'Los pedidos en línea están pendientes de configuración.');
+  if (online && data.attendant_id) throw new HttpError(422,'La asignación de personal se hace desde el punto de venta.');
   if (online && (!['pickup','delivery'].includes(data.channel) || !data.contact_name || !/^[+\d\s()-]{8,25}$/.test(data.phone) || data.phone.replace(/\D/g,'').length<8)) {
     throw new HttpError(422,'Indica cómo deseas recibir tu pedido, tu nombre y un número de teléfono válido.');
   }
@@ -49,22 +89,31 @@ export function createOrder(db, config, input, user = null) {
       return { id:existing.id,total_cents:existing.total_cents,state:existing.state,tracking };
     }
     const table = data.table_id ? found(db.prepare('SELECT id FROM restaurant_tables WHERE id=? AND branch_id=?').get(data.table_id,branch)) : null;
-    const zone = data.delivery_zone_id ? found(db.prepare('SELECT id,fee_cents FROM delivery_zones WHERE id=? AND branch_id=? AND active=1').get(data.delivery_zone_id,branch)) : null;
-    const findProduct = db.prepare('SELECT id,name,price_cents,published,available FROM products WHERE id=? AND branch_id=?');
+    const zone = data.delivery_zone_id ? found(db.prepare('SELECT id,fee_cents FROM delivery_zones WHERE id=? AND branch_id=? AND active=1 AND fee_configured=1').get(data.delivery_zone_id,branch)) : null;
+    const attendant = attendantFor(db,branch,data.attendant_id);
+    const findProduct = db.prepare(`SELECT p.*, EXISTS(
+      SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.active=1
+    ) AS has_variants FROM products p WHERE p.id=? AND p.branch_id=?`);
+    const findVariant = db.prepare('SELECT * FROM product_variants WHERE id=? AND product_id=? AND active=1 AND available=1');
     const lines = data.items.map(item => {
       const product = findProduct.get(item.product_id,branch);
       if (!product?.available || (online && !product.published)) throw new HttpError(409,'Un producto dejó de estar disponible. Actualiza el menú.');
-      return { ...item,...product };
+      if (!product.has_variants && !item.variant_id) return { ...item,...product,variant_recipe_id:null };
+      const selected = item.variant_id && findVariant.get(item.variant_id,product.id);
+      if (!selected) throw new HttpError(409,'Selecciona una variante disponible de '+product.name+'.');
+      return { ...item,...product,name:product.name+' · '+selected.name,
+        price_cents:selected.price_cents ?? product.price_cents, variant_recipe_id:selected.recipe_id ?? product.recipe_id };
     });
     const total = lines.reduce((sum,item) => sum + item.quantity * item.price_cents,zone?.fee_cents ?? 0);
     if (online && total===0) throw new HttpError(422,'El pedido en línea debe tener un importe mayor a cero.');
     const saved = db.prepare(`INSERT INTO orders(branch_id,source,channel,state,table_id,contact_name,phone,address,notes,method,delivery_zone_id,fee_cents,total_cents,
-      tracking_hash,tracking_expires,request_id,request_hash) VALUES (?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      tracking_hash,tracking_expires,request_id,request_hash,attendant_id,attendant_name) VALUES (?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(branch,online?'web':'pos',data.channel,table?.id??null,data.contact_name,data.phone,data.address,data.notes,data.method,zone?.id??null,
-        zone?.fee_cents??0,total,tracking?digest(tracking):null,tracking?Date.now()+slidingDays:null,data.request_id,payloadHash);
+        zone?.fee_cents??0,total,tracking?digest(tracking):null,tracking?Date.now()+slidingDays:null,data.request_id,payloadHash,
+        attendant?.id??null,attendant?.name??'');
     const orderId = saved.lastInsertRowid;
-    const insertLine = db.prepare('INSERT INTO order_items(order_id,product_id,name,quantity,price_cents,notes) VALUES (?,?,?,?,?,?)');
-    for (const line of lines) insertLine.run(orderId,line.id,line.name,line.quantity,line.price_cents,line.notes);
+    const insertLine = db.prepare('INSERT INTO order_items(order_id,product_id,name,quantity,price_cents,notes,variant_id,variant_recipe_id) VALUES (?,?,?,?,?,?,?,?)');
+    for (const line of lines) insertLine.run(orderId,line.id,line.name,line.quantity,line.price_cents,line.notes,line.variant_id??null,line.variant_recipe_id);
     db.prepare("INSERT INTO order_history(order_id,state,user_id,reason) VALUES (?,'pending',?,'')").run(orderId,user?.id??null);
     audit(db,user,'create','order',orderId,{ source:online?'web':'pos' });
     return { id:orderId,total_cents:total,state:'pending',tracking };
@@ -95,19 +144,23 @@ function transition(db,config,user,orderId,input,mode) {
     if (input.state==='cancelled' && (!input.reason || paidFor(db,orderId)>0)) {
       throw new HttpError(409,'Escribe un motivo. Los pedidos con pagos requieren una reversión financiera y no se pueden cancelar desde aquí.');
     }
+    const inventorySkipped = [];
     if (input.state==='preparing') {
       const readRecipe = createCostReader(db,branch);
-      const rows = db.prepare('SELECT i.id,i.quantity,p.recipe_id FROM order_items i JOIN products p ON p.id=i.product_id WHERE i.order_id=?').all(orderId);
+      const rows = db.prepare(`SELECT i.id,i.name,i.quantity,CASE WHEN i.variant_id IS NULL THEN p.recipe_id ELSE i.variant_recipe_id END AS recipe_id
+        FROM order_items i JOIN products p ON p.id=i.product_id WHERE i.order_id=?`).all(orderId);
       const stockNeeded = new Map();
       for (const row of rows) {
         if (!row.recipe_id) continue;
         const view = readRecipe(row.recipe_id);
+        if (!view.stockReady) inventorySkipped.push(row.name);
         const requirements = [...view.requirements].map(([ingredient,qty]) => [ingredient,qty.toString()]);
         for (const [ingredient,amount] of view.requirements) {
           stockNeeded.set(ingredient,(stockNeeded.get(ingredient) || new D(0)).plus(amount.times(row.quantity)));
         }
         db.prepare('UPDATE order_items SET cost_cents=?,recipe_snapshot=? WHERE id=?')
-          .run(rounded(view.direct.times(row.quantity)),JSON.stringify({ id:view.recipe.id,version:view.recipe.version,requirements }),row.id);
+          .run(view.direct?rounded(view.direct.times(row.quantity)):null,
+            JSON.stringify({ id:view.recipe.id,version:view.recipe.version,requirements,stock_ready:view.stockReady }),row.id);
       }
       for (const [ingredient,amount] of stockNeeded) {
         moveStock(db,user,ingredient,amount.negated().toDecimalPlaces(9).toNumber(),'sale','Pedido '+orderId,null,orderId);
@@ -118,7 +171,7 @@ function transition(db,config,user,orderId,input,mode) {
     if (input.state==='accepted') enqueuePointPrint(db,config,order,user);
     if (input.state==='closed') accrueLoyalty(db,config,user,{...order,state:'closed'});
     audit(db,user,'change-state','order',orderId,{ from:order.state,to:input.state });
-    return { state:input.state,version:input.version+1 };
+    return { state:input.state,version:input.version+1,...(inventorySkipped.length?{ inventory_skipped:inventorySkipped }:{}) };
   });
 }
 const transitionInput = z.object({ ...versioned, state:z.enum(Object.keys(transitions)), reason:text(300) });
@@ -142,7 +195,8 @@ export function ordersRouter(db,config) {
   router.get('/products',(req,res,next) => {
     if (!req.user?.permissions.some(permission => ['orders.manage','menu.manage'].includes(permission))) return next(new HttpError(403,'Acceso restringido.'));
     const rows = db.prepare('SELECT * FROM products WHERE branch_id=? ORDER BY category,name LIMIT 500').all(req.user.branch_id);
-    res.json(rows.map(({ recipe_id,...row }) => req.user.permissions.includes('menu.manage')?{ ...row,recipe_id }:row));
+    const canEdit = req.user.permissions.includes('menu.manage');
+    res.json(withVariants(db,req.user.branch_id,rows.map(({ recipe_id,...row }) => canEdit?{ ...row,recipe_id }:row),canEdit));
   });
   function saveProduct(req,res) {
     const editing = req.method==='PATCH';
@@ -160,6 +214,7 @@ export function ordersRouter(db,config) {
         savedId = db.prepare('INSERT INTO products(name,category,description,price_cents,recipe_id,available,published,branch_id) VALUES (?,?,?,?,?,?,?,?)')
           .run(...args,user.branch_id).lastInsertRowid;
       }
+      if (value.variants) saveVariants(db,savedId,user.branch_id,value.variants);
       audit(db,user,editing?'update':'create','product',savedId,{ price_cents:value.price_cents,published:value.published,available:value.available });
       return { id:savedId };
     });
@@ -168,23 +223,38 @@ export function ordersRouter(db,config) {
   router.post('/products',menu,saveProduct);
   router.patch('/products/:id',menu,saveProduct);
   router.get('/orders',orders,(req,res) => {
-    const rows = db.prepare(`SELECT o.id,o.source,o.channel,o.state,o.version,o.contact_name,o.total_cents,o.created_at,t.name AS table_name
+    const rows = db.prepare(`SELECT o.id,o.source,o.channel,o.state,o.version,o.contact_name,o.total_cents,o.created_at,o.attendant_name,t.name AS table_name
       FROM orders o LEFT JOIN restaurant_tables t ON t.id=o.table_id WHERE o.branch_id=? ORDER BY CASE WHEN o.state IN ('closed','cancelled') THEN 1 ELSE 0 END,o.id DESC LIMIT 150`).all(req.user.branch_id);
     res.json(rows.map(row => ({ ...row,paid_cents:paidFor(db,row.id) })));
   });
   router.get('/orders/:id',orders,(req,res) => {
     const row = orderFor(db,req.user.branch_id,pathId.parse(req.params.id));
     const { tracking_hash,tracking_expires,request_hash,request_id,...output } = row;
-    const items = db.prepare('SELECT name,quantity,price_cents,notes FROM order_items WHERE order_id=? ORDER BY id').all(row.id);
+    const items = db.prepare(`SELECT name,quantity,price_cents,notes,json_extract(recipe_snapshot,'$.stock_ready') AS stock_ready
+      FROM order_items WHERE order_id=? ORDER BY id`).all(row.id);
     const payments = db.prepare('SELECT method,cents,tip_cents,created_at FROM payments WHERE order_id=? ORDER BY id').all(row.id);
     res.json({ ...output,items,payments,paid_cents:paidFor(db,row.id),point_print:pointPrintStatus(db,row.id) });
   });
   router.post('/orders',orders,(req,res) => res.status(201).json(createOrder(db,config,req.body,req.user)));
   router.patch('/orders/:id/state',orders,(req,res) => res.json(transition(db,config,req.user,pathId.parse(req.params.id),transitionInput.parse(req.body),'pos')));
+  router.patch('/orders/:id/attendant',orders,(req,res) => {
+    const input = z.object({ ...versioned,attendant_id:id.nullable() }).parse(req.body);
+    const user = req.user;
+    transaction(db,() => {
+      const order = orderFor(db,user.branch_id,pathId.parse(req.params.id));
+      if (['cancelled','closed'].includes(order.state)) throw new HttpError(409,'El pedido ya se cerró o canceló.');
+      const attendant = attendantFor(db,user.branch_id,input.attendant_id);
+      changed(db.prepare('UPDATE orders SET attendant_id=?,attendant_name=?,version=version+1 WHERE id=? AND version=?')
+        .run(attendant?.id??null,attendant?.name??'',order.id,input.version));
+      audit(db,user,'assign-attendant','order',order.id,{ attendant_id:attendant?.id??null });
+    });
+    res.sendStatus(204);
+  });
   router.get('/kitchen',kitchen,(req,res) => {
-    const rows = db.prepare(`SELECT o.id,o.channel,o.state,o.notes,o.version,o.created_at,t.name AS table_name
+    const rows = db.prepare(`SELECT o.id,o.channel,o.state,o.notes,o.version,o.created_at,o.attendant_name,t.name AS table_name
       FROM orders o LEFT JOIN restaurant_tables t ON t.id=o.table_id WHERE o.branch_id=? AND o.state IN ('accepted','preparing','ready') ORDER BY o.id LIMIT 150`).all(req.user.branch_id);
-    const items = db.prepare('SELECT name,quantity,notes FROM order_items WHERE order_id=? ORDER BY id');
+    const items = db.prepare(`SELECT name,quantity,notes,json_extract(recipe_snapshot,'$.stock_ready') AS stock_ready
+      FROM order_items WHERE order_id=? ORDER BY id`);
     res.json(rows.map(row => ({ ...row,items:items.all(row.id) })));
   });
   router.patch('/kitchen/:id/state',kitchen,(req,res) => res.json(transition(db,config,req.user,pathId.parse(req.params.id),transitionInput.parse(req.body),'kitchen')));
@@ -247,16 +317,50 @@ export function ordersRouter(db,config) {
   });
   router.get('/delivery-zones',(req,res,next) => {
     if (!req.user?.permissions.some(permission => ['orders.manage','settings.manage'].includes(permission))) return next(new HttpError(403,'Acceso restringido.'));
-    res.json(db.prepare('SELECT id,name,fee_cents,active FROM delivery_zones WHERE branch_id=? ORDER BY name').all(req.user.branch_id));
+    const rows = db.prepare('SELECT * FROM delivery_zones WHERE branch_id=? ORDER BY name COLLATE NOCASE').all(req.user.branch_id);
+    const canEdit = req.user.permissions.includes('settings.manage') && req.query.available !== '1';
+    res.json(rows.filter(row=>canEdit || row.active && row.fee_configured)
+      .map(({ fee_configured,...row }) => ({ ...row,fee_cents:fee_configured?row.fee_cents:null })));
   });
-  router.post('/delivery-zones',settings,(req,res) => {
-    const value = z.object({ name:label(70), fee_cents:cents }).parse(req.body);
-    const savedId=transaction(db,() => {
-      const row=db.prepare('INSERT INTO delivery_zones(branch_id,name,fee_cents) VALUES (?,?,?)').run(req.user.branch_id,value.name,value.fee_cents);
-      audit(db,req.user,'create','delivery-zone',row.lastInsertRowid);
-      return row.lastInsertRowid;
+  function saveZone(req,res) {
+    const editing = req.method==='PATCH';
+    const value = (editing?zoneInput.extend(versioned):zoneInput).parse(req.body);
+    const savedId = transaction(db,() => {
+      const args = [value.name,value.fee_cents??0,value.distance_m,value.postal_code,Number(value.fee_cents!==null),Number(value.active)];
+      const branch = req.user.branch_id;
+      const savedId = editing ? pathId.parse(req.params.id) : db.prepare(`INSERT INTO
+        delivery_zones(name,fee_cents,distance_m,postal_code,fee_configured,active,branch_id) VALUES (?,?,?,?,?,?,?)`).run(...args,branch).lastInsertRowid;
+      if (editing) changed(db.prepare(`UPDATE delivery_zones SET name=?,fee_cents=?,distance_m=?,postal_code=?,fee_configured=?,active=?,
+        version=version+1 WHERE id=? AND branch_id=? AND version=?`).run(...args,savedId,branch,value.version));
+      audit(db,req.user,editing?'update':'create','delivery-zone',savedId,{ fee_cents:value.fee_cents,distance_m:value.distance_m });
+      return savedId;
     });
-    res.status(201).json({ id:savedId });
+    res.status(editing?200:201).json({ id:savedId });
+  }
+  router.post('/delivery-zones',settings,saveZone);
+  router.patch('/delivery-zones/:id',settings,saveZone);
+  router.get('/staff',(req,res,next) => {
+    const canEdit = req.user.permissions.includes('settings.manage') && req.query.available !== '1';
+    if (!canEdit && !req.user.permissions.includes('orders.manage')) return next(new HttpError(403,'Acceso restringido.'));
+    const rows = db.prepare('SELECT * FROM staff WHERE branch_id=? ORDER BY name COLLATE NOCASE').all(req.user.branch_id);
+    res.json(canEdit?rows:rows.filter(row=>row.active && row.serves_orders).map(({ id,name })=>({ id,name })));
   });
+  function saveStaff(req,res) {
+    const editing = req.method==='PATCH';
+    const value = (editing?staffInput.extend(versioned):staffInput).parse(req.body);
+    const savedId = transaction(db,() => {
+      const args = [value.name,value.position,Number(value.serves_orders),Number(value.active)];
+      const branch = req.user.branch_id;
+      const savedId = editing ? pathId.parse(req.params.id) : db.prepare('INSERT INTO staff(name,position,serves_orders,active,branch_id) VALUES (?,?,?,?,?)')
+        .run(...args,branch).lastInsertRowid;
+      if (editing) changed(db.prepare(`UPDATE staff SET name=?,position=?,serves_orders=?,active=?,version=version+1
+        WHERE id=? AND branch_id=? AND version=?`).run(...args,savedId,branch,value.version));
+      audit(db,req.user,editing?'update':'create','staff',savedId,{ position:value.position,active:value.active });
+      return savedId;
+    });
+    res.status(editing?200:201).json({ id:savedId });
+  }
+  router.post('/staff',settings,saveStaff);
+  router.patch('/staff/:id',settings,saveStaff);
   return router;
 }

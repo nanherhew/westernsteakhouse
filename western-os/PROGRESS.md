@@ -1,19 +1,19 @@
 # Avance de Western OS
 
-Actualización del 13 de diciembre de 2026. Rama de trabajo `western-os/codespaces`, basada en el estado de `main` de `nanherhew/westernsteakhouse` en `8b34671` e integrada con `western-os/fundacion`.
+Actualización del 14 de diciembre de 2026. Rama de trabajo `western-os/codespaces`, basada en el estado de `main` de `nanherhew/westernsteakhouse` en `8b34671` e integrada con `western-os/fundacion`.
 
 | Fase | Estado |
 | --- | --- |
 | 0 · Auditoría y respaldo | Archivos adjuntos respaldados. Fuente y recursos originales recuperados del repositorio. El sitio original sigue en la raíz. |
 | 1 · Infraestructura | Migraciones, SQLite, sesiones, Google Identity Services, cuentas autorizadas, roles, permisos y auditoría implementados. Pendiente configurar un cliente OAuth real y comprobar un acceso con la cuenta propietaria. |
 | 2 · Interfaz | Panel de operaciones, tema claro y oscuro, navegación móvil, buscador y alertas de datos existentes. |
-| 3 · Costos | Ingredientes, unidades, mermas, recetas, subrecetas, versiones, fichas imprimibles, simuladores de gramaje, descuentos, buffet y eventos. |
+| 3 · Costos | Ingredientes y recetas con captura parcial y avisos, unidades, mermas, subrecetas, versiones, fichas imprimibles, simuladores de gramaje, descuentos, buffet y eventos. |
 | 4 · Compras e inventario | Proveedores, compras, historial de precios, existencias, ajustes y registro de lote/caducidad en partidas. OCR local con vista previa editable, coincidencias y confirmación humana. Pendientes órdenes de compra, comparación avanzada y balances por lote con FEFO. |
-| 5 · POS y cocina | Catálogo, mesas básicas, pedidos, estados, comandas con actualización periódica, impresión automática opcional en Mercado Pago Point, consumo transaccional, pagos parciales y mixtos por registro, ticket del navegador y corte básico. Pendientes modificadores, transferir/dividir mesas, descuentos autorizados, devoluciones y movimientos de caja. |
+| 5 · POS y cocina | Catálogo con variantes, mesas básicas, pedidos con mesero asignable, comandas con actualización periódica, impresión automática opcional en Mercado Pago Point, consumo transaccional, pagos parciales y mixtos por registro, ticket del navegador y corte básico. Pendientes transferir/dividir mesas, descuentos autorizados, devoluciones y movimientos de caja. |
 | 6 · Finanzas | Flujo de caja, ingresos, egresos y resumen por periodo. Incluye cuentas por pagar de compras con vencimiento y abonos idempotentes. Pendientes cuentas por cobrar, deudas, presupuestos, proyecciones y punto de equilibrio. |
-| 7 · Web pública | Menú digital, carrito, seguimiento, reservaciones pendientes y contacto. Pendientes publicación de fotos y promociones del catálogo, modificadores y una revisión de avisos antes de operación real. |
+| 7 · Web pública | Menú digital con variantes, carrito, seguimiento, reservaciones pendientes y contacto. Pendientes publicación de fotos y promociones del catálogo y una revisión de avisos antes de operación real. |
 | 8 · Clientes y lealtad | Directorio, consentimiento, búsqueda por teléfono, vinculación a pedidos, tarjeta revocable y QR de identificación separado, regla configurable, recompensas y canje. Pendientes niveles, vinculación de reservaciones y reglas avanzadas o reversión de puntos. |
-| 9–10 · Expansión | Pendientes personal, marketing, gestión avanzada de eventos y asignación a repartidores. Existen reservaciones y tarifas por zona. |
+| 9–10 · Expansión | Registro operativo de personal, reservaciones y tarifas editables por zona. Pendientes marketing, gestión avanzada de eventos y asignación a repartidores. |
 | 11 · Automatización y reportes | Reglas de inventario y rentabilidad, historial operativo, ficha imprimible, CSV de finanzas y copias manuales. Pendientes motor de automatizaciones, tareas de respaldo programadas y exportaciones empresariales. |
 | 12 · Cierre de producción | Manifest y caché limitada de recursos públicos. Pendientes validaciones en dispositivos físicos, verificación real de Google, configuración de hosting y revisión de producción con el negocio. |
 
@@ -57,3 +57,13 @@ Aceptar un pedido guarda su comanda en SQLite para la Point configurada. El env�
 Pasaron catorce pruebas automatizadas, incluida la recuperación tras perder una respuesta de Mercado Pago y la cancelación de una acción pendiente. Chromium verificó la aceptación desde la vista móvil y el estado de impresión con Mercado Pago simulado. Se comprobó el arranque y apagado con la impresión habilitada y una base de datos aislada. El usuario confirmó que **Aceptar pedido** imprimió una comanda en la Point del negocio.
 
 Se verificó con datos ficticios el nuevo orden de la comanda. Imprime el encabezado **WESTERN STEAK HOUSE**, folio, tipo de pedido, hora y nombre de quien lo aceptó, platillos con sus notas y, al final, los datos de contacto capturados en el pedido. La cola lee esos datos del pedido al enviar la última parte, sin guardar otra copia.
+
+## Costos, variantes, personal y zonas de entrega
+
+Los ingredientes y las recetas se pueden guardar con el nombre y con campos pendientes. El panel identifica los datos faltantes y reserva los cálculos que los requieren. Cocina puede iniciar la preparación y muestra un aviso cuando una receta pendiente impide calcular el consumo de inventario.
+
+Cada variante puede usar el precio y la receta del platillo o definir los suyos. Se puede elegir desde el menú público y el punto de venta. Las comandas conservan la variante y el precio capturados. El personal se registra en Configuración. Quienes pueden atender comandas aparecen al asignar mesero. La Point incluye el mesero asignado si es distinto de quien aceptó el pedido.
+
+Se precargaron 76 zonas, 72 distancias aproximadas y ocho tarifas proporcionadas por el restaurante. La tarifa y la distancia pueden editarse. Las zonas sin tarifa figuran en Configuración hasta que se les asigne un precio. [Catálogo de zonas y fuentes](docs/DELIVERY-ZONES.md)
+
+Pasaron 16 pruebas de Node.js y los recorridos de Chromium en ocho tamaños. Las pruebas abarcaron guardar costos incompletos desde el teléfono, seleccionar variantes, editar tarifas, asignar personal y revisar el texto enviado a una Point simulada. Una migración sobre registros de la versión anterior conservó el costo, la composición y la tarifa existente del caso de prueba. La actualización se probó con bases aisladas.

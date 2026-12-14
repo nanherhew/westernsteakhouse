@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { addIngredientPrice, convert, createCostReader, D } from './costs.js';
+import { addIngredientPrice, convert, createCostReader, D, readCostFields } from './costs.js';
 import { audit, transaction } from './db.js';
 import { cents, day, found, HttpError, id, label, localDay, pathId, quantity, requirePermission, text } from './core.js';
 
@@ -57,7 +57,9 @@ export function supplyRouter(db,config) {
       for (const row of value.items) {
         if (row.expires_on && row.expires_on < value.purchased_on) throw new HttpError(422,'La caducidad es anterior a la compra.');
         if (row.discount_cents > row.price_cents) throw new HttpError(422,'El descuento supera el valor de una partida.');
-        const ingredient = found(db.prepare(itemSelect).get(row.ingredient_id,user.branch_id));
+        const rawIngredient = found(db.prepare(itemSelect).get(row.ingredient_id,user.branch_id));
+        const ingredient = readCostFields(rawIngredient);
+        if (!ingredient.unit) throw new HttpError(422,'Indica la unidad de consumo de '+ingredient.name+' antes de registrar existencias.');
         const stock = convert(row.quantity,row.unit,ingredient.unit,row.unit===ingredient.purchase_unit?ingredient.conversion_factor:null).toDecimalPlaces(9).toNumber();
         if (stock===0) throw new HttpError(422,'La cantidad convertida es inferior a la precisión de inventario.');
         insert.run(record.lastInsertRowid,ingredient.id,row.quantity,row.price_cents,row.tax_cents,row.discount_cents,row.unit,row.lot,row.expires_on);
@@ -66,13 +68,23 @@ export function supplyRouter(db,config) {
           purchase_quantity:stock, purchase_unit:ingredient.unit, conversion_factor:null, purchased_on:value.purchased_on };
         if (value.purchased_on >= (latest.get(ingredient.id).latest || '')) {
           // Keep the commercial conversion available to recipes using the previous purchase unit.
-          const equivalent = convert(stock,ingredient.unit,ingredient.purchase_unit,
-            ingredient.conversion_factor ? new D(1).div(ingredient.conversion_factor) : null).toNumber();
-          current.purchase_quantity = equivalent;
-          current.purchase_unit = ingredient.purchase_unit;
-          current.conversion_factor = ingredient.conversion_factor;
-          db.prepare('UPDATE ingredients SET purchase_cents=?,purchase_quantity=?,purchased_on=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?')
-            .run(current.purchase_cents,current.purchase_quantity,current.purchased_on,ingredient.id);
+          if (ingredient.purchase_unit) {
+            try {
+              current.purchase_quantity = convert(stock,ingredient.unit,ingredient.purchase_unit,
+                ingredient.conversion_factor ? new D(1).div(ingredient.conversion_factor) : null).toNumber();
+              current.purchase_unit = ingredient.purchase_unit;
+              current.conversion_factor = ingredient.conversion_factor;
+            } catch (error) {
+              if (!(error instanceof HttpError)) throw error;
+              // The actual receipt still supplies a valid purchase in the inventory unit.
+            }
+          }
+          const complete = ['purchase_cents','purchase_quantity','purchase_unit','purchased_on'];
+          const missing = JSON.parse(rawIngredient.missing_fields).filter(key=>!complete.includes(key));
+          db.prepare(`UPDATE ingredients SET purchase_cents=?,purchase_quantity=?,purchase_unit=?,conversion_factor=?,purchased_on=?,
+            missing_fields=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?`)
+            .run(current.purchase_cents,current.purchase_quantity,current.purchase_unit,current.conversion_factor,
+              current.purchased_on,JSON.stringify(missing),ingredient.id);
         }
         addIngredientPrice(db,user,ingredient.id,current,'purchase');
       }
@@ -85,9 +97,9 @@ export function supplyRouter(db,config) {
     });
     res.status(201).json(result);
   });
-  router.get('/inventory',requirePermission('inventory.read'),(req,res) => res.json(db.prepare(`SELECT i.id,i.name,i.category,i.unit,i.min_stock,
+  router.get('/inventory',requirePermission('inventory.read'),(req,res) => res.json(db.prepare(`SELECT i.id,i.name,i.category,i.unit,i.min_stock,i.missing_fields,
     ROUND(COALESCE(SUM(m.quantity),0),9) AS stock FROM ingredients i LEFT JOIN inventory_movements m
-    ON m.ingredient_id=i.id AND m.branch_id=i.branch_id WHERE i.branch_id=? GROUP BY i.id ORDER BY i.name LIMIT 300`).all(req.user.branch_id)));
+    ON m.ingredient_id=i.id AND m.branch_id=i.branch_id WHERE i.branch_id=? GROUP BY i.id ORDER BY i.name LIMIT 300`).all(req.user.branch_id).map(readCostFields)));
   router.get('/inventory/:id/movements',requirePermission('inventory.read'),(req,res) => {
     const ingredient = found(db.prepare(itemSelect).get(pathId.parse(req.params.id),req.user.branch_id));
     res.json(db.prepare('SELECT id,quantity,type,detail,created_at FROM inventory_movements WHERE branch_id=? AND ingredient_id=? ORDER BY id DESC LIMIT 100')
@@ -96,7 +108,8 @@ export function supplyRouter(db,config) {
   router.post('/inventory/:id/adjust',requirePermission('inventory.adjust'),(req,res) => {
     const input = z.object({ quantity:z.number().min(0).max(1_000_000), expected:z.number(), reason:label(300) }).parse(req.body);
     const user = req.user;
-    const ingredient = found(db.prepare(itemSelect).get(pathId.parse(req.params.id),user.branch_id));
+    const ingredient = readCostFields(found(db.prepare(itemSelect).get(pathId.parse(req.params.id),user.branch_id)));
+    if (!ingredient.unit) throw new HttpError(422,'Indica la unidad de consumo antes de ajustar existencias.');
     transaction(db,() => {
       const stock = new D(stockBalance(db,user.branch_id,ingredient.id)).toDecimalPlaces(9);
       if (!stock.equals(input.expected)) throw new HttpError(409,'El inventario cambió. Actualiza el conteo.');

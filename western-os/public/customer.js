@@ -1,4 +1,4 @@
-import { $,badge,button,empty,esc,field,formMarkup,labelState,link,money,mxDay,panel,parsed,submit,table } from './admin/ui.js';
+import { $,badge,button,empty,esc,field,formMarkup,labelState,link,money,mxDay,panel,parsed,saleOptions,submit,table } from './admin/ui.js';
 
 const main=$('#content');
 const route=location.pathname;
@@ -27,11 +27,19 @@ function notice(message,extra='') {
 }
 async function renderMenu() {
   const {products,zones}=await api('/menu');
-  const byId=new Map(products.map(product=>[product.id,product]));
+  const choicesByProduct=new Map(products.map(product=>[product.id,saleOptions(product)]));
+  const byId=new Map([...choicesByProduct.values()].flat().map(choice=>[choice.key,choice]));
   const categories=Object.groupBy(products,product=>product.category);
-  const items=Object.entries(categories).map(([category,rows])=>panel(category,'<div class="customer-items">'+rows.map(row=>
-    '<article class="customer-item"><div><h3>'+esc(row.name)+'</h3><p>'+esc(row.description)+'</p></div><div class="item-controls"><strong>'+money(row.price_cents)+'</strong>'+
-    (row.available?button('Agregar','data-add="'+row.id+'"','small primary'):badge('Agotado','warning'))+'</div></article>').join('')+'</div>')).join('');
+  const items=Object.entries(categories).map(([category,rows])=>panel(category,'<div class="customer-items">'+rows.map(row=>{
+    const choices=choicesByProduct.get(row.id);
+    const variants=row.variants?.length && choices.length;
+    const select=variants?field('variant_'+row.id,'Variante de '+row.name,choices[0].key,{
+      list:choices.map(choice=>[choice.key,choice.variant_name+' · '+money(choice.price_cents)])
+    }):'';
+    return '<article class="customer-item"><div><h3>'+esc(row.name)+'</h3><p>'+esc(row.description)+'</p>'+select+
+      '</div><div class="item-controls"><strong data-choice-price>'+money(choices[0]?.price_cents??row.price_cents)+'</strong>'+
+      (choices.length?button('Agregar','data-add="'+row.id+'"','small primary'):badge('Agotado','warning'))+'</div></article>';
+  }).join('')+'</div>')).join('');
   main.innerHTML=title('Menú y pedidos','Haz tu pedido para recoger o consulta las zonas de entrega.')+
     '<div class="customer-grid"><div>'+(items||panel('Menú digital',empty('El catálogo digital aún no está publicado','Puedes consultar la carta original del restaurante.','utensils')+link('Ver carta del restaurante','/#carta','book-open')))+
     '</div><aside><section class="panel"><h2>Tu pedido</h2><div id="cart"></div></section></aside></div>';
@@ -65,7 +73,10 @@ async function renderMenu() {
     const send=async form=>{
       const data=parsed(form,{number:['delivery_zone_id'],nullable:['delivery_zone_id']});
       if(data.channel!=='delivery'){data.delivery_zone_id=null;data.address='';}
-      data.items=[...cart].map(([product_id,quantity])=>({product_id,quantity}));
+      data.items=[...cart].map(([key,quantity])=>{
+        const {product_id,variant_id}=byId.get(key);
+        return {product_id,variant_id,quantity};
+      });
       const current=JSON.stringify(data);
       if(lastPayload && current!==lastPayload)requestId=crypto.randomUUID();
       lastPayload=current;
@@ -75,7 +86,7 @@ async function renderMenu() {
     element.elements.delivery_zone_id.onchange=update;
     cartHost.querySelectorAll('[data-quantity]').forEach(control=>control.onchange=()=>{
       const quantity=Math.max(0,Math.min(100,Math.floor(Number(control.value))||0));
-      const id=Number(control.dataset.quantity);
+      const id=control.dataset.quantity;
       if(quantity)cart.set(id,quantity);else cart.delete(id);
       drawCart();
     });
@@ -87,8 +98,15 @@ async function renderMenu() {
     });
     update();
   }
-  main.querySelectorAll('[data-add]').forEach(control=>control.onclick=()=>{
-    const id=Number(control.dataset.add);cart.set(id,Math.min(100,(cart.get(id)||0)+1));drawCart();
+  main.querySelectorAll('[data-add]').forEach(control=>{
+    const card=control.closest('article');
+    const select=card.querySelector('select');
+    if(select) select.onchange=()=>{card.querySelector('[data-choice-price]').textContent=money(byId.get(select.value).price_cents);};
+    control.onclick=()=>{
+      const id=select?.value??control.dataset.add;
+      cart.set(id,Math.min(100,(cart.get(id)||0)+1));
+      drawCart();
+    };
   });
   drawCart();
 }

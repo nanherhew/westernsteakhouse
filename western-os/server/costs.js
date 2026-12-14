@@ -11,6 +11,7 @@ export const rounded = value => new D(value).toDecimalPlaces(0).toNumber();
 
 export function convert(amount, from, to, factor = null) {
   const value = new D(amount);
+  if (!units[from] || !units[to]) throw new HttpError(422,'Completa las unidades para calcular la conversión.');
   if (from === to) return value;
   if (units[from]?.[0] === units[to]?.[0] && units[from][0] !== 'pack') return value.times(units[from][1]).div(units[to][1]);
   if (!factor) throw new HttpError(422, 'Estas unidades necesitan un factor explícito de conversión.');
@@ -27,19 +28,50 @@ const ingredientSchema = z.object({
 const calculatorSchema = ingredientSchema.pick({purchase_cents:true,purchase_quantity:true,purchase_unit:true,unit:true,conversion_factor:true,waste_bps:true}).extend({
   used: quantity, used_unit: unit, basis: z.enum(['net','gross']).default('net'), extras_cents: cents.default(0)
 });
+const blank = schema => schema.nullable().default(null);
+const ingredientInput = ingredientSchema.extend({
+  category:text(60), purchase_cents:blank(cents), purchase_quantity:blank(quantity), purchase_unit:blank(unit), unit:blank(unit),
+  waste_bps:bps.nullable().default(0), tax_bps:bps.nullable().default(0), purchased_on:blank(day),
+  min_stock:z.number().min(0).max(1_000_000).nullable().default(0)
+});
 const itemSchema = z.object({
   ingredient_id: id.nullable().default(null), child_recipe_id: id.nullable().default(null),
-  quantity, unit, basis: z.enum(['net','gross']), classification: z.enum(['food','other'])
-}).refine(item => Number(Boolean(item.ingredient_id)) + Number(Boolean(item.child_recipe_id)) === 1, 'Selecciona un insumo o una subreceta.');
+  quantity:blank(quantity), unit:blank(unit), basis:blank(z.enum(['net','gross'])), classification:blank(z.enum(['food','other']))
+}).refine(item => !(item.ingredient_id && item.child_recipe_id), 'Selecciona un insumo o una subreceta.');
 const recipeSchema = z.object({
-  name: label(), category: label(60), kind: z.enum(['product','prep']), description: text(500),
-  instructions: text(5000), notes: text(1000), portions: quantity, sale_cents: cents, tax_bps: bps.default(0),
-  extras_cents: cents.default(0), variable_cents: cents.default(0), target_bps: bps,
-  food_target_bps: bps.min(1), items:z.array(itemSchema).min(1).max(80)
+  name: label(), category: text(60), kind: z.enum(['product','prep']).default('product'), description: text(500),
+  instructions: text(5000), notes: text(1000), portions: blank(quantity), sale_cents: blank(cents), tax_bps: bps.nullable().default(0),
+  extras_cents: cents.nullable().default(0), variable_cents: cents.nullable().default(0), target_bps: blank(bps),
+  food_target_bps: blank(bps.min(1)), items:z.array(itemSchema).max(80).default([])
 });
 const keysIngredient = Object.keys(ingredientSchema.shape);
 const keysRecipe = Object.keys(recipeSchema.shape).filter(key => key !== 'items');
 const priceKeys = ['purchase_cents','purchase_quantity','purchase_unit','unit','conversion_factor','waste_bps','tax_bps','purchased_on'];
+const ingredientFields = {
+  purchase_cents:'costo de compra',purchase_quantity:'cantidad comprada',purchase_unit:'unidad de compra',
+  unit:'unidad de consumo',waste_bps:'merma',purchased_on:'fecha de compra',tax_bps:'impuesto de referencia',
+  min_stock:'existencia mínima'
+};
+const recipeFields = {
+  portions:'rendimiento en porciones',sale_cents:'precio de referencia',tax_bps:'impuesto de venta',extras_cents:'costo complementario',
+  variable_cents:'otros costos variables',target_bps:'margen objetivo',food_target_bps:'food cost objetivo'
+};
+const missingFields = (row,labels) => Object.entries(labels).filter(([key])=>row[key]===null).map(([,label])=>label);
+const missingWarning = fields => fields.length ? ['Falta indicar '+fields.join(', ')+'.'] : [];
+const purchaseFields = ['purchase_cents','purchase_quantity','purchase_unit','unit'];
+
+// Keep the original column constraints while exposing missing inputs as null.
+function valuesForDraft(input,keys) {
+  const missing = keys.filter(key=>input[key]===null && key!=='conversion_factor');
+  const defaults = { purchase_unit:'',unit:'',purchased_on:'',purchase_quantity:1,portions:1,food_target_bps:1 };
+  return [...keys.map(key=>missing.includes(key)?defaults[key]??0:input[key]),JSON.stringify(missing)];
+}
+
+export function readCostFields(row) {
+  const { missing_fields='[]',...result } = row;
+  for (const key of JSON.parse(missing_fields)) if (key in result) result[key]=null;
+  return result;
+}
 
 export function grossQuantity(input) {
   return convert(input.purchase_quantity,input.purchase_unit,input.unit,input.conversion_factor);
@@ -55,20 +87,38 @@ export function ingredientCost(input, amount, from, basis) {
   return { gross, usable: gross.times(yieldRatio), grossUsed, cost: new D(input.purchase_cents).times(grossUsed).div(gross) };
 }
 
+function ingredientView(row) {
+  const ingredient = readCostFields(row);
+  const warnings = missingWarning(missingFields(ingredient,ingredientFields));
+  let cost = null;
+  if (purchaseFields.every(key=>ingredient[key]!==null) && ingredient.waste_bps!==null) {
+    try {
+      cost = ingredientCost(ingredient,1,ingredient.unit,'net').cost.toDecimalPlaces(6).toNumber();
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw error;
+      warnings.push('Falta un factor de conversión entre la unidad de compra y la de consumo.');
+    }
+  }
+  if (ingredient.waste_bps>0 && ingredient.waste_reason==='none') warnings.push('Falta indicar el motivo de la merma.');
+  return { ...ingredient,net_unit_cents:cost,yield_pct:ingredient.waste_bps===null?null:100-ingredient.waste_bps/100,warnings };
+}
+
 function metrics(recipe, direct, food) {
-  const net = new D(recipe.sale_cents).div(new D(1).plus(new D(recipe.tax_bps).div(10000)));
-  const grossProfit = net.minus(direct);
-  const variable = new D(recipe.variable_cents);
-  const ratio = value => net.isZero() ? null : value.div(net).times(100).toDecimalPlaces(2).toNumber();
+  const net = recipe.sale_cents===null || recipe.tax_bps===null ? null : new D(recipe.sale_cents).div(new D(1).plus(new D(recipe.tax_bps).div(10000)));
+  const grossProfit = net && direct ? net.minus(direct) : null;
+  const variable = recipe.variable_cents===null ? null : new D(recipe.variable_cents);
+  const contribution = grossProfit && variable ? grossProfit.minus(variable) : null;
+  const ratio = value => value && net && !net.isZero() ? value.div(net).times(100).toDecimalPlaces(2).toNumber() : null;
+  const amount = value => value===null?null:rounded(value);
   return {
-    sale_cents: recipe.sale_cents, net_cents: rounded(net), tax_cents: rounded(new D(recipe.sale_cents).minus(net)),
-    direct_cents: rounded(direct), food_cents: rounded(food), gross_profit_cents: rounded(grossProfit),
+    sale_cents: recipe.sale_cents, net_cents: amount(net), tax_cents: net?rounded(new D(recipe.sale_cents).minus(net)):null,
+    direct_cents: amount(direct), food_cents: amount(food), gross_profit_cents: amount(grossProfit),
     gross_margin_pct: ratio(grossProfit), food_cost_pct: ratio(food),
-    markup_pct: direct.isZero() ? null : grossProfit.div(direct).times(100).toDecimalPlaces(2).toNumber(),
-    contribution_cents: rounded(grossProfit.minus(variable)), contribution_pct: ratio(grossProfit.minus(variable)),
-    suggested_by_food_cents: Math.ceil(food.times(10000).div(recipe.food_target_bps).toNumber()),
-    suggested_by_margin_cents: Math.ceil(direct.plus(variable).times(10000).div(10000 - recipe.target_bps).toNumber()),
-    below_target: net.gt(0) && grossProfit.div(net).times(10000).lt(recipe.target_bps)
+    markup_pct: direct && grossProfit && !direct.isZero()?grossProfit.div(direct).times(100).toDecimalPlaces(2).toNumber():null,
+    contribution_cents: amount(contribution), contribution_pct: ratio(contribution),
+    suggested_by_food_cents: food && recipe.food_target_bps!==null?Math.ceil(food.times(10000).div(recipe.food_target_bps).toNumber()):null,
+    suggested_by_margin_cents: direct && variable && recipe.target_bps!==null?Math.ceil(direct.plus(variable).times(10000).div(10000-recipe.target_bps).toNumber()):null,
+    below_target: Boolean(grossProfit && net.gt(0) && recipe.target_bps!==null && grossProfit.div(net).times(10000).lt(recipe.target_bps))
   };
 }
 
@@ -82,40 +132,76 @@ export function createCostReader(db, branchId) {
     if (ancestors.includes(recipeId)) throw new HttpError(422,'Las subrecetas forman una dependencia circular.');
     if (ancestors.length >= 24) throw new HttpError(422,'La receta supera el límite de niveles de subrecetas.');
     if (cache.has(recipeId)) return cache.get(recipeId);
-    const recipe = found(getRecipe.get(recipeId,branchId));
+    const recipe = readCostFields(found(getRecipe.get(recipeId,branchId)));
     const requirements = new Map();
+    const warnings = missingWarning(missingFields(recipe,recipeFields));
+    let stockReady = recipe.portions!==null;
+    let costReady = stockReady && recipe.extras_cents!==null;
+    let foodReady = stockReady;
     let food = new D(0);
-    let direct = new D(recipe.extras_cents);
+    let direct = new D(recipe.extras_cents ?? 0);
     const addRequirement = (ingredientId, amount) => {
       requirements.set(ingredientId, (requirements.get(ingredientId) || new D(0)).plus(amount));
     };
-    const items = getItems.all(recipeId).map(item => {
-      let cost;
-      let foodCost;
-      let name;
+    const items = getItems.all(recipeId).map((item,index) => {
+      const missing = missingFields(item,{ quantity:'cantidad',unit:'unidad',basis:'base de peso',classification:'tipo de costo' });
+      if (!item.ingredient_id && !item.child_recipe_id) missing.unshift('ingrediente o subreceta');
+      const itemWarnings = missingWarning(missing);
+      const hasMeasure = item.quantity!==null && item.unit!==null && item.basis!==null;
+      let cost = null;
+      let foodCost = null;
+      let name = 'Partida '+(index+1);
+      let stockKnown = false;
       if (item.ingredient_id) {
-        const ingredient = found(getIngredient.get(item.ingredient_id,branchId));
-        const computed = ingredientCost(ingredient,item.quantity,item.unit,item.basis);
-        cost = computed.cost;
-        foodCost = cost;
+        const ingredient = readCostFields(found(getIngredient.get(item.ingredient_id,branchId)));
         name = ingredient.name;
-        addRequirement(ingredient.id,computed.grossUsed);
-      } else {
-        if (item.unit !== 'portion' || item.basis !== 'net') throw new HttpError(422,'Usa porciones aprovechables para las subrecetas.');
+        const required = [...purchaseFields];
+        if (item.basis==='net') required.push('waste_bps');
+        itemWarnings.push(...missingWarning(required.filter(key=>ingredient[key]===null).map(key=>ingredientFields[key])));
+        if (hasMeasure && ingredient.unit && (item.basis==='gross' || ingredient.waste_bps!==null)) {
+          try {
+            const yieldRatio = item.basis==='gross'?1:new D(1).minus(new D(ingredient.waste_bps).div(10000));
+            const grossUsed = recipeAmount(ingredient,item.quantity,item.unit).div(yieldRatio);
+            addRequirement(ingredient.id,grossUsed);
+            stockKnown = true;
+            if (required.every(key=>ingredient[key]!==null)) {
+              cost = new D(ingredient.purchase_cents).times(grossUsed).div(grossQuantity(ingredient));
+              foodCost = cost;
+            }
+          } catch (error) {
+            if (!(error instanceof HttpError)) throw error;
+            itemWarnings.push('Falta una conversión entre las unidades de la partida y del ingrediente.');
+          }
+        }
+      } else if (item.child_recipe_id) {
+        if (item.unit!==null && item.unit!=='portion' || item.basis!==null && item.basis!=='net') {
+          throw new HttpError(422,'Usa porciones aprovechables para las subrecetas.');
+        }
         const sub = read(item.child_recipe_id,[...ancestors,recipeId]);
         if (sub.recipe.kind !== 'prep') throw new HttpError(422,'Solo se pueden agregar preparaciones como subrecetas.');
-        cost = sub.direct.times(item.quantity);
-        foodCost = sub.food.times(item.quantity);
         name = sub.recipe.name;
-        for (const [ingredientId, amount] of sub.requirements) addRequirement(ingredientId,amount.times(item.quantity));
+        itemWarnings.push(...sub.warnings);
+        if (hasMeasure) {
+          cost = sub.direct?.times(item.quantity) ?? null;
+          foodCost = sub.food?.times(item.quantity) ?? null;
+          stockKnown = sub.stockReady;
+          if (stockKnown) for (const [ingredientId, amount] of sub.requirements) addRequirement(ingredientId,amount.times(item.quantity));
+        }
       }
-      direct = direct.plus(cost);
-      if (item.classification === 'food') food = food.plus(foodCost);
-      return { ...item, name, cost_cents: rounded(cost) };
+      if (cost) direct = direct.plus(cost);
+      else costReady = false;
+      if (item.classification === 'food' && foodCost) food = food.plus(foodCost);
+      if (!item.classification || item.classification==='food' && !foodCost) foodReady = false;
+      if (!stockKnown) stockReady = false;
+      warnings.push(...itemWarnings.map(warning=>name+': '+warning));
+      return { ...item, name, cost_cents:cost?rounded(cost):null };
     });
+    if (!items.length) warnings.push('Falta agregar partidas a la receta.');
     const result = {
-      recipe, items, food: food.div(recipe.portions), direct: direct.div(recipe.portions),
-      requirements:new Map([...requirements].map(([key,value]) => [key,value.div(recipe.portions)]))
+      recipe,items,warnings:[...new Set(warnings)],stockReady:stockReady && items.length>0,
+      food:foodReady && items.length?food.div(recipe.portions):null,
+      direct:costReady && items.length?direct.div(recipe.portions):null,
+      requirements:stockReady && items.length?new Map([...requirements].map(([key,value]) => [key,value.div(recipe.portions)])):new Map()
     };
     cache.set(recipeId,result);
     return result;
@@ -125,15 +211,15 @@ export function createCostReader(db, branchId) {
 
 export function recipeView(result) {
   return {
-    ...result.recipe, items: result.items, metrics: metrics(result.recipe,result.direct,result.food),
+    ...result.recipe, items: result.items, warnings:result.warnings, metrics: metrics(result.recipe,result.direct,result.food),
     gross_requirements: [...result.requirements].map(([id,amount]) => ({ ingredient_id:id, quantity:amount.toDecimalPlaces(9).toNumber() }))
   };
 }
 
 export function addIngredientPrice(db, user, ingredientId, current, source) {
-  db.prepare(`INSERT INTO ingredient_prices(ingredient_id,${priceKeys.join(',')},source,user_id)
-    VALUES (${Array(priceKeys.length+3).fill('?').join(',')})`)
-    .run(ingredientId,...priceKeys.map(key => current[key]),source,user.id);
+  db.prepare(`INSERT INTO ingredient_prices(ingredient_id,${priceKeys.join(',')},missing_fields,source,user_id)
+    VALUES (${Array(priceKeys.length+4).fill('?').join(',')})`)
+    .run(ingredientId,...valuesForDraft(current,priceKeys),source,user.id);
 }
 
 function paginate(db, table, branch, query) {
@@ -165,44 +251,43 @@ export function costRouter(db) {
   const getIngredient = (branch,id) => found(db.prepare('SELECT * FROM ingredients WHERE id=? AND branch_id=?').get(id,branch));
   router.get('/ingredients',read,(req,res) => {
     const page = paginate(db,'ingredients',req.user.branch_id,pageQuery.parse(req.query));
-    page.data = page.data.map(row => ({ ...row, yield_pct:100-row.waste_bps/100,
-      net_unit_cents:ingredientCost(row,1,row.unit,'net').cost.toDecimalPlaces(6).toNumber() }));
+    page.data = page.data.map(ingredientView);
     res.json(page);
   });
   router.get('/ingredients/:id/prices',read,(req,res) => {
     const ingredient = getIngredient(req.user.branch_id,pathId.parse(req.params.id));
-    res.json(db.prepare('SELECT * FROM ingredient_prices WHERE ingredient_id=? ORDER BY id DESC LIMIT 100').all(ingredient.id));
+    res.json(db.prepare('SELECT * FROM ingredient_prices WHERE ingredient_id=? ORDER BY id DESC LIMIT 100').all(ingredient.id).map(readCostFields));
   });
   function saveIngredient(req,res) {
     const editing = req.method === 'PATCH';
-    const input = body(editing ? ingredientSchema.extend(versioned) : ingredientSchema,req);
-    grossQuantity(input);
-    if (input.waste_bps > 0 && input.waste_reason === 'none') throw new HttpError(422,'Indica el motivo de la merma.');
+    const input = body(editing ? ingredientInput.extend(versioned) : ingredientInput,req);
     const branch = req.user.branch_id;
     const ingredientId = transaction(db, () => {
       let savedId = editing ? pathId.parse(req.params.id) : null;
       const source = editing ? 'manual-update' : 'initial';
-      const values = keysIngredient.map(key => input[key]);
-      const previous = editing ? getIngredient(branch,savedId) : null;
+      const fields = [...keysIngredient,'missing_fields'];
+      const values = valuesForDraft(input,keysIngredient);
+      const previous = editing ? readCostFields(getIngredient(branch,savedId)) : null;
       if (editing) {
         if (previous.unit !== input.unit) {
-          const used = db.prepare(`SELECT 1 FROM recipe_items WHERE ingredient_id=?
-            UNION ALL SELECT 1 FROM inventory_movements WHERE ingredient_id=? LIMIT 1`).get(savedId,savedId);
-          if (used) throw new HttpError(409,'La unidad de consumo ya se usa en recetas o inventario.');
+          const used = db.prepare('SELECT 1 FROM inventory_movements WHERE ingredient_id=? LIMIT 1').get(savedId);
+          const inRecipe = previous.unit && input.unit && db.prepare('SELECT 1 FROM recipe_items WHERE ingredient_id=? LIMIT 1').get(savedId);
+          if (used || inRecipe) throw new HttpError(409,'La unidad de consumo ya se usa en recetas o inventario.');
         }
-        changed(db.prepare(`UPDATE ingredients SET ${keysIngredient.map(key => key+'=?').join(',')},version=version+1,
+        changed(db.prepare(`UPDATE ingredients SET ${fields.map(key => key+'=?').join(',')},version=version+1,
           updated_at=CURRENT_TIMESTAMP WHERE id=? AND branch_id=? AND version=?`).run(...values,savedId,branch,input.version));
         const reader = createCostReader(db,branch);
         for (const row of db.prepare('SELECT id FROM recipes WHERE branch_id=?').all(branch)) reader(row.id);
       } else {
-        savedId = db.prepare(`INSERT INTO ingredients(branch_id,${keysIngredient.join(',')})
+        savedId = db.prepare(`INSERT INTO ingredients(branch_id,${fields.join(',')})
           VALUES (${Array(values.length+1).fill('?').join(',')})`).run(branch,...values).lastInsertRowid;
       }
-      if (!previous || priceKeys.some(key => previous[key] !== input[key])) addIngredientPrice(db,req.user,savedId,input,source);
+      const priced = priceKeys.every(key=>key==='conversion_factor'||input[key]!==null) && ingredientView(getIngredient(branch,savedId)).net_unit_cents!==null;
+      if (priced && (!previous || priceKeys.some(key => previous[key] !== input[key]))) addIngredientPrice(db,req.user,savedId,input,source);
       audit(db,req.user,source,'ingredient',savedId,{ purchase_cents:input.purchase_cents, purchase_unit:input.purchase_unit });
       return savedId;
     });
-    res.status(editing ? 200 : 201).json(getIngredient(branch,ingredientId));
+    res.status(editing ? 200 : 201).json(ingredientView(getIngredient(branch,ingredientId)));
   }
   router.post('/ingredients',write,saveIngredient);
   router.patch('/ingredients/:id',write,saveIngredient);
@@ -224,21 +309,22 @@ export function costRouter(db) {
     const input = body(editing ? recipeSchema.extend(versioned) : recipeSchema,req);
     const branch = req.user.branch_id;
     const output = transaction(db, () => {
-      const values = keysRecipe.map(key => input[key]);
+      const fields = [...keysRecipe,'missing_fields'];
+      const values = valuesForDraft(input,keysRecipe);
       let savedId;
       if (editing) {
         savedId = pathId.parse(req.params.id);
-        changed(db.prepare(`UPDATE recipes SET ${keysRecipe.map(key => key+'=?').join(',')},version=version+1,
+        changed(db.prepare(`UPDATE recipes SET ${fields.map(key => key+'=?').join(',')},version=version+1,
           updated_at=CURRENT_TIMESTAMP WHERE id=? AND branch_id=? AND version=?`).run(...values,savedId,branch,input.version));
         db.prepare('DELETE FROM recipe_items WHERE recipe_id=?').run(savedId);
       } else {
-        savedId = db.prepare(`INSERT INTO recipes(branch_id,${keysRecipe.join(',')})
+        savedId = db.prepare(`INSERT INTO recipes(branch_id,${fields.join(',')})
           VALUES (${Array(values.length+1).fill('?').join(',')})`).run(branch,...values).lastInsertRowid;
       }
       const insert = db.prepare('INSERT INTO recipe_items(recipe_id,ingredient_id,child_recipe_id,quantity,unit,basis,classification) VALUES (?,?,?,?,?,?,?)');
       for (const item of input.items) {
         if (item.ingredient_id) getIngredient(branch,item.ingredient_id);
-        else found(db.prepare('SELECT id FROM recipes WHERE id=? AND branch_id=?').get(item.child_recipe_id,branch));
+        if (item.child_recipe_id) found(db.prepare('SELECT id FROM recipes WHERE id=? AND branch_id=?').get(item.child_recipe_id,branch));
         insert.run(savedId,item.ingredient_id,item.child_recipe_id,item.quantity,item.unit,item.basis,item.classification);
       }
       const compute = createCostReader(db,branch);
@@ -263,6 +349,9 @@ export function costRouter(db) {
   router.post('/promotions',read,(req,res) => {
     const value = body(promo,req);
     const result = createCostReader(db,req.user.branch_id)(value.recipe_id);
+    if (!result.direct || result.recipe.sale_cents===null || result.recipe.tax_bps===null) {
+      throw new HttpError(422,'Completa el costo, precio y el impuesto de la receta antes de calcular la promoción.');
+    }
     const regular = new D(result.recipe.sale_cents).times(value.quantity);
     const discount = new D(1).minus(new D(value.discount_bps).div(10000));
     const promoPrice = new D(result.recipe.sale_cents).times(value.pay_quantity).times(discount).minus(value.discount_cents);

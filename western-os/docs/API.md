@@ -15,8 +15,9 @@ Todas las rutas API responden JSON y utilizan la sucursal de la sesión. Para mu
 | `POST /api/purchases/ocr` | Lectura asistida de una imagen PNG o JPEG enviada en Base64. Devuelve texto, confianza y candidatos; la compra se registra por su ruta habitual. |
 | `GET/POST /api/suppliers`; `GET/POST /api/purchases` | Compras y proveedores. El precio de partida es su total antes de impuestos. |
 | `GET /api/inventory`; `GET /api/inventory/:id/movements`; `POST /api/inventory/:id/adjust` | Existencias, historial y conteo con valor esperado. |
-| `GET/POST /api/products`; `PATCH /api/products/:id` | Catálogo, precio y publicación. |
-| `GET/POST /api/tables`; `GET/POST /api/delivery-zones` | Mesas configuradas y tarifas por zona. |
+| `GET/POST /api/products`; `PATCH /api/products/:id` | Catálogo, precio, publicación y variantes con precio o receta propios. |
+| `GET/POST /api/tables`; `GET/POST /api/delivery-zones`; `PATCH /api/delivery-zones/:id` | Mesas, código postal, distancia en metros, tarifa y disponibilidad por zona. |
+| `GET/POST /api/staff`; `PATCH /api/staff/:id`; `PATCH /api/orders/:id/attendant` | Personal de la sucursal y asignación de mesero. |
 | `GET/POST /api/orders`; `GET /api/orders/:id`; `PATCH /api/orders/:id/state` | Punto de venta. Las altas exigen un UUID en `request_id`. |
 | `GET /api/kitchen`; `PATCH /api/kitchen/:id/state` | Comandas sin datos financieros y transiciones de preparación. |
 | `POST /api/orders/:id/payments`; `GET/POST /api/cash-sessions`; `POST /api/cash-sessions/:id/close` | Pagos idempotentes, apertura y cierre de caja. |

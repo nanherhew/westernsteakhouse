@@ -1,4 +1,4 @@
-import { $,badge,button,dialogForm,empty,esc,field,formMarkup,head,labelState,metric,money,mxDay,numeric,panel,parsed,showDialog,submit,table } from './ui.js';
+import { $,badge,button,dialogForm,empty,esc,field,formMarkup,head,labelState,metric,money,mxDay,numeric,panel,parsed,saleOptions,showDialog,submit,table,toCents } from './ui.js';
 import { listAll,units } from './costs.js';
 import { receiptDialog } from './ocr.js';
 
@@ -10,6 +10,7 @@ const pointPrintLabels={
   failed:'No se confirmó la impresión de toda la comanda. Revisa la Point antes de volver a imprimir.',
   cancelled:'La impresión de la comanda se canceló.'
 };
+const noStockMessage='Inventario pendiente por datos incompletos en la receta.';
 const change=(api,path,method,data)=>api(path,{method,data});
 const post=(api,path,data)=>change(api,path,'POST',data);
 const patch=(api,path,data)=>change(api,path,'PATCH',data);
@@ -20,6 +21,8 @@ const select=(key,title,val,list,required=true)=>field(key,title,val,{list,requi
 const named=(key,title,val)=>field(key,title,val,{required:true});
 const date=(key,title,val=mxDay())=>field(key,title,val,{type:'date',required:true});
 const note=(key,title,val='')=>field(key,title,val,{type:'textarea',full:true});
+const optionalNumber=(key,title,val='',step=1)=>field(key,title,val,{type:'number',min:0,step});
+const optionalCents=value=>value===''?null:toCents(value);
 const stateBadge=key=>badge(labelState(key),['closed','ready','confirmed','delivered','reviewed'].includes(key)?'good':['cancelled','declined'].includes(key)?'bad':'warning');
 const nameList=items=>items.map(item=>[item.id,item.name]);
 const fmtTime=value=>value?value.slice(0,16):'—';
@@ -51,22 +54,57 @@ async function menu(ctx) {
   if(!ctx.active())return;
   ctx.host.innerHTML=head('Menú público','Publica platillos y precios en el menú digital.',button('Nuevo platillo','data-add','primary','plus'))+
     panel('Catálogo',table(['Platillo','Categoría','Precio','Disponibilidad','Publicación','Acciones'],rows.map(row=>[
-      esc(row.name),esc(row.category),money(row.price_cents),badge(row.available?'Disponible':'Agotado',row.available?'good':'warning'),
+      esc(row.name)+(row.variants?.length?'<br><span class="secondary">'+esc(row.variants.map(variant=>variant.name).join(', '))+'</span>':''),
+      esc(row.category),money(row.price_cents),badge(row.available?'Disponible':'Agotado',row.available?'good':'warning'),
       badge(row.published?'Publicado':'Borrador'),action('Editar','edit',row.id)
     ]),'Todavía no hay platillos publicados'));
   async function form(row={}) {
     const recipes=ctx.can('costs.read')?(await listAll(ctx,'/costs/recipes')).filter(item=>item.kind==='product'):[];
     const recipeOptions=[['','Sin receta'],...nameList(recipes)];
     if(row.recipe_id && !recipes.some(recipe=>recipe.id===row.recipe_id))recipeOptions.push([row.recipe_id,'Receta vinculada']);
-    dialogForm(row.id?'Editar platillo':'Nuevo platillo',named('name','Nombre',row.name)+named('category','Categoría',row.category)+
+    const variantLine=(entry={})=>{
+      const possible=[['','Usar receta del platillo'],...nameList(recipes)];
+      if(entry.recipe_id && !recipes.some(recipe=>recipe.id===entry.recipe_id)) possible.push([entry.recipe_id,'Receta vinculada']);
+      return '<div class="input-line" data-variant-id="'+(entry.id??'')+'">'+
+        named('variant_name','Nombre de la variante',entry.name)+
+        optionalNumber('variant_price','Precio propio (MXN)',entry.price_cents==null?'':entry.price_cents/100,.01)+
+        select('variant_recipe','Receta de la variante',entry.recipe_id,possible,false)+
+        field('variant_available','Disponible',entry.available??true,{type:'checkbox'})+
+        button('Quitar variante','data-remove-variant','danger')+'</div>';
+    };
+    const host=showDialog(row.id?'Editar platillo':'Nuevo platillo',formMarkup(named('name','Nombre',row.name)+named('category','Categoría',row.category)+
       cash('price_cents','Precio público (MXN)',row.price_cents)+select('recipe_id','Receta de inventario',row.recipe_id,recipeOptions,false)+
       note('description','Descripción pública',row.description)+
-      field('available','Disponible para ordenar',row.available??true,{type:'checkbox'})+field('published','Publicar en el sitio',row.published??false,{type:'checkbox'}),
-    form=>{
+      field('available','Disponible para ordenar',row.available??true,{type:'checkbox'})+field('published','Publicar en el sitio',row.published??false,{type:'checkbox'})+
+      field('has_variants','Tiene variantes',Boolean(row.variants?.length),{type:'checkbox',full:true})+
+      '<fieldset class="full line-editor" data-variant-editor><legend>Variantes</legend><p class="form-help">Si dejas el precio vacío, se usa el precio del platillo.</p>'+
+      '<div data-variants>'+(row.variants??[]).map(variantLine).join('')+'</div>'+button('Agregar variante','data-add-variant','','plus')+'</fieldset>'));
+    const element=host.querySelector('form');
+    const editor=element.querySelector('[data-variant-editor]');
+    const lines=editor.querySelector('[data-variants]');
+    function showVariants() {
+      editor.hidden=editor.disabled=!element.elements.has_variants.checked;
+      if(!editor.hidden && !lines.children.length) lines.insertAdjacentHTML('beforeend',variantLine());
+    }
+    element.elements.has_variants.onchange=showVariants;
+    showVariants();
+    editor.querySelector('[data-add-variant]').onclick=()=>{
+      lines.insertAdjacentHTML('beforeend',variantLine());
+      lines.lastElementChild.querySelector('input').focus();
+    };
+    lines.onclick=event=>event.target.closest('[data-remove-variant]')?.closest('[data-variant-id]').remove();
+    submit(element,form=>{
       const data=parsed(form,{cash:['price_cents'],number:['recipe_id'],bool:['available','published'],nullable:['recipe_id']});
-      if(row.id)data.version=row.version;
-      return row.id?patch(ctx.api,'/products/'+row.id,data):post(ctx.api,'/products',data);
-    },ctx.reload);
+      data.variants=form.elements.has_variants.checked?[...lines.children].map(line=>({
+        id:Number(line.dataset.variantId)||undefined,
+        name:line.querySelector('[name=variant_name]').value,
+        price_cents:optionalCents(line.querySelector('[name=variant_price]').value),
+        recipe_id:Number(line.querySelector('[name=variant_recipe]').value)||null,
+        available:line.querySelector('[name=variant_available]').checked
+      })):[];
+      if(form.elements.has_variants.checked && !data.variants.length) throw new Error('Agrega al menos una variante.');
+      return row.id?patch(ctx.api,'/products/'+row.id,{...data,version:row.version}):post(ctx.api,'/products',data);
+    },()=>{$('#dialog').close();return ctx.reload();});
   }
   on(ctx.host,'[data-add]',()=>form());
   on(ctx.host,'[data-edit]',control=>form(findRow(rows,control,'edit')));
@@ -136,34 +174,44 @@ async function pos(ctx) {
     (canPay?button('Caja','data-cash','','wallet'):'')+button('Nuevo pedido','data-new','primary','plus'))+
     (tables.length?panel('Mesas','<div class="tools">'+tables.map(row=>action(row.name+' · '+(row.order_id?'Ocupada':'Disponible'),'table',row.id)).join('')+'</div>'):'')+
     panel('Pedidos recientes',table(['Folio','Origen','Canal','Estado','Total','Pagado','Acciones'],orders.map(row=>[
-      '#'+row.id,row.source==='web'?'Web':'POS',esc(row.table_name || labelState(row.channel)),stateBadge(row.state),money(row.total_cents),money(row.paid_cents),action('Abrir','order',row.id)
+      '#'+row.id,row.source==='web'?'Web':'POS',esc(row.table_name || labelState(row.channel))+(row.attendant_name?'<br><span class="secondary">'+esc(row.attendant_name)+'</span>':''),
+      stateBadge(row.state),money(row.total_cents),money(row.paid_cents),action('Abrir','order',row.id)
     ]),'No hay pedidos todavía'));
   async function newOrder(tableId=''){
-    const [products,zones]=await Promise.all([ctx.api('/products'),ctx.api('/delivery-zones')]);
-    const active=products.filter(row=>row.available);
+    const [products,zones,staff]=await Promise.all([ctx.api('/products'),ctx.api('/delivery-zones?available=1'),ctx.api('/staff?available=1')]);
+    const active=products.flatMap(saleOptions);
     if(!active.length)return showDialog('Nuevo pedido',empty('No hay platillos disponibles','Activa un platillo en el catálogo para empezar.'));
     const requestId=crypto.randomUUID();
     multiDialog('Nuevo pedido',select('channel','Canal',tableId?'dine-in':'pickup',channels)+
       select('method','Método previsto','cash',methods)+select('table_id','Mesa',tableId,[['','Ninguna'],...nameList(tables.filter(row=>!row.order_id))],false)+
+      select('attendant_id','Mesero','',[['','Sin asignar'],...nameList(staff)],false)+
       select('delivery_zone_id','Zona de entrega','',[['','Ninguna'],...zones.map(zone=>[zone.id,zone.name+' · '+money(zone.fee_cents)])],false)+
       field('contact_name','Cliente')+field('phone','Teléfono','',{type:'tel'})+field('address','Dirección y referencias')+note('notes','Notas'),
-      select('product_id','Platillo',active[0].id,active.map(row=>[row.id,row.name+' · '+money(row.price_cents)]))+
+      select('choice','Platillo',active[0].key,active.map(row=>[row.key,row.name+' · '+money(row.price_cents)]))+
       int('quantity','Cantidad',1)+field('notes','Nota de la partida'),
       (common,items)=>post(ctx.api,'/orders',{...common,request_id:requestId,table_id:Number(common.table_id)||null,
         delivery_zone_id:Number(common.delivery_zone_id)||null,
-        items:items.map(row=>({product_id:Number(row.product_id),quantity:Number(row.quantity),notes:row.notes}))}),ctx.reload);
+        attendant_id:Number(common.attendant_id)||null,
+        items:items.map(row=>{
+          const choice=active.find(item=>item.key===row.choice);
+          return {product_id:choice.product_id,variant_id:choice.variant_id,quantity:Number(row.quantity),notes:row.notes};
+        })}),ctx.reload);
   }
   async function detail(id){
     const row=await ctx.api('/orders/'+id);
     const step=nextOrder[row.state];
     const unpaid=row.total_cents-row.paid_cents;
-    const controls=(!['closed','cancelled'].includes(row.state)?button(row.customer_id?'Cambiar cliente vinculado':'Vincular cliente','data-link-customer','','users'):'')+(step&&(row.state!=='delivered'||canPay&&unpaid===0)?button(step[1],'data-progress','primary'):'')+
+    const controls=(!['closed','cancelled'].includes(row.state)?button(row.customer_id?'Cambiar cliente vinculado':'Vincular cliente','data-link-customer','','users')+
+      button(row.attendant_id?'Cambiar mesero':'Asignar mesero','data-assign-attendant'):'')+(step&&(row.state!=='delivered'||canPay&&unpaid===0)?button(step[1],'data-progress','primary'):'')+
       (canPay&&unpaid>0&&!['pending','cancelled','closed'].includes(row.state)?button('Registrar pago','data-pay','','banknote'):'')+
       (['pending','accepted','preparing','ready'].includes(row.state)&&row.paid_cents===0?button('Cancelar','data-cancel','danger'):'')+
       button('Imprimir ticket','data-print','','receipt');
     const host=showDialog('Pedido #'+id,'<p>'+esc(row.contact_name)+' '+esc(row.phone)+'</p><p>'+esc(row.address)+'</p><p>'+esc(row.notes)+'</p>'+
+      (row.attendant_name?'<p><strong>Mesero</strong> · '+esc(row.attendant_name)+'</p>':'')+
       '<div class="result-grid">'+metric('Estado',labelState(row.state))+metric('Total',money(row.total_cents))+metric('Saldo',money(unpaid))+'</div>'+
-      panel('Comanda',table(['Platillo','Cantidad','Precio','Nota'],row.items.map(item=>[esc(item.name),item.quantity,money(item.price_cents),esc(item.notes)])))+
+      panel('Comanda',table(['Platillo','Cantidad','Precio','Nota'],row.items.map(item=>[
+        esc(item.name),item.quantity,money(item.price_cents),esc(item.notes)+(item.stock_ready===0?'<p>'+esc(noStockMessage)+'</p>':'')
+      ])))+
       (row.point_print?'<p role="status"><strong>Point</strong> · '+esc(pointPrintLabels[row.point_print])+'</p>':'')+
       (row.payments.length?panel('Pagos',table(['Método','Importe','Propina'],row.payments.map(payment=>[esc(labelState(payment.method)),money(payment.cents),money(payment.tip_cents)]))):'')+
       '<div class="tools">'+controls+
@@ -173,6 +221,15 @@ async function pos(ctx) {
     on(host,'[data-cancel]',()=>dialogForm('Cancelar pedido',named('reason','Motivo'),form=>patchOrder(ctx,'/orders',row,'cancelled',parsed(form).reason),ctx.reload,'Confirmar cancelación'));
     on(host,'[data-print]',()=>window.print());
     on(host,'[data-refresh-print]',()=>detail(id));
+    on(host,'[data-assign-attendant]',async()=>{
+      const staff=await ctx.api('/staff?available=1');
+      const choices=[['','Sin asignar'],...nameList(staff)];
+      if(row.attendant_id && !staff.some(person=>person.id===row.attendant_id)) choices.push([row.attendant_id,row.attendant_name]);
+      dialogForm('Mesero del pedido',select('attendant','Mesero',row.attendant_id,choices,false),form=>{
+        const selected=Number(form.elements.attendant.value)||null;
+        if(selected!==row.attendant_id) return patch(ctx.api,'/orders/'+id+'/attendant',{version:row.version,attendant_id:selected});
+      },()=>detail(id));
+    });
     on(host,'[data-link-customer]',()=>{
       const finder=showDialog('Vincular cliente',formMarkup(field('phone','Teléfono registrado',row.phone,{type:'tel',required:true}),'Buscar cliente'));
       const form=finder.querySelector('form');
@@ -225,7 +282,9 @@ async function kitchen(ctx) {
       if(!ctx.active())return;
       body.innerHTML=rows.length?'<div class="kitchen-grid">'+rows.map(row=>'<article class="kitchen-card"><div class="panel-title"><div><h2>Comanda #'+row.id+
         '</h2><p>'+esc(row.table_name || labelState(row.channel))+' · '+esc(fmtTime(row.created_at))+'</p></div>'+stateBadge(row.state)+'</div>'+
-        '<ul>'+row.items.map(item=>'<li><strong>'+item.quantity+' × '+esc(item.name)+'</strong>'+(item.notes?'<p>'+esc(item.notes)+'</p>':'')+'</li>').join('')+'</ul>'+
+        (row.attendant_name?'<p><strong>Mesero</strong> · '+esc(row.attendant_name)+'</p>':'')+
+        '<ul>'+row.items.map(item=>'<li><strong>'+item.quantity+' × '+esc(item.name)+'</strong>'+
+          (item.notes?'<p>'+esc(item.notes)+'</p>':'')+(item.stock_ready===0?'<p>'+esc(noStockMessage)+'</p>':'')+'</li>').join('')+'</ul>'+
         (row.notes?'<p>'+esc(row.notes)+'</p>':'')+(row.state!=='ready'?action(nextOrder[row.state][1],'kitchen',row.id):'')+'</article>').join('')+'</div>':
         empty('Cocina al día','Las comandas aparecen al aceptar un pedido desde el punto de venta.','cooking-pot');
       on(body,'[data-kitchen]',async control=>{const row=findRow(rows,control,'kitchen');await patchOrder(ctx,'/kitchen',row,nextOrder[row.state][0]);await draw();});
@@ -306,14 +365,18 @@ async function contact(ctx) {
 async function settings(ctx) {
   const manage=ctx.can('users.manage');
   const setup=ctx.can('settings.manage');
-  const [users,roles,audit,tables,zones]=await Promise.all([
+  const [users,roles,audit,tables,zones,staff]=await Promise.all([
     manage?ctx.api('/access/users'):[],manage?ctx.api('/access/roles'):null,ctx.can('audit.read')?ctx.api('/audit'):[],
-    setup&&ctx.can('orders.manage')?ctx.api('/tables'):[],setup?ctx.api('/delivery-zones'):[]
+    setup&&ctx.can('orders.manage')?ctx.api('/tables'):[],setup?ctx.api('/delivery-zones'):[],setup?ctx.api('/staff'):[]
   ]);
   if(!ctx.active())return;
   ctx.host.innerHTML=head('Configuración','Administra la sucursal y el acceso del personal.')+
     (setup?panel('Mesas',button('Nueva mesa','data-table','','plus')+table(['Nombre','Área','Capacidad'],tables.map(row=>[esc(row.name),esc(row.area),row.seats]),'Sin mesas configuradas'))+
-      panel('Zonas de entrega',button('Nueva zona','data-zone','','plus')+table(['Zona','Tarifa'],zones.map(row=>[esc(row.name),money(row.fee_cents)]),'Sin zonas configuradas')):'')+
+      panel('Personal',button('Añadir persona','data-staff','','plus')+table(['Nombre','Puesto','Atiende pedidos','Estado','Acciones'],staff.map(row=>[
+        esc(row.name),esc(row.position),row.serves_orders?'Sí':'—',badge(row.active?'Activo':'Inactivo'),action('Editar','staff-edit',row.id)
+      ]),'Sin personal registrado'))+
+      panel('Zonas de entrega',button('Nueva zona','data-zone','','plus')+field('zone_filter','Buscar colonia o código postal','',{type:'search'})+
+        '<div data-zones></div>','Distancias estimadas por carretera desde el restaurante.'):'')+
     (manage?panel('Cuentas autorizadas',button('Autorizar cuenta','data-user','primary','plus')+table(['Correo','Roles','Cuenta','Último acceso','Acciones'],
       users.map(row=>[esc(row.email),esc(row.roles.map(key=>roles.roles.find(role=>role.id===key)?.name || key).join(', ')),badge(row.active?(row.linked?'Vinculada':'Autorizada'):'Suspendida'),esc(fmtTime(row.last_login)),action('Editar','user-edit',row.id)+action('Revocar sesiones','user-revoke',row.id)])))+
       panel('Roles',button('Crear rol','data-role','','plus')+table(['Rol','Permisos'],roles.roles.map(row=>[esc(row.name),row.permissions.length]))):'')+
@@ -322,8 +385,45 @@ async function settings(ctx) {
     ]),'Sin eventos de auditoría')):'');
   on(ctx.host,'[data-table]',()=>dialogForm('Nueva mesa',named('name','Nombre')+named('area','Área')+int('seats','Capacidad'),
     form=>post(ctx.api,'/tables',parsed(form,{number:['seats']})),ctx.reload));
-  on(ctx.host,'[data-zone]',()=>dialogForm('Nueva zona',named('name','Zona')+cash('fee_cents','Tarifa (MXN)'),
-    form=>post(ctx.api,'/delivery-zones',parsed(form,{cash:['fee_cents']})),ctx.reload));
+  function zoneForm(row={}) {
+    return dialogForm(row.id?'Editar zona':'Nueva zona',named('name','Zona',row.name)+field('postal_code','Código postal',row.postal_code)+
+      optionalNumber('distance_m','Distancia estimada (m)',row.distance_m??'')+
+      optionalNumber('fee_cents','Tarifa (MXN)',row.fee_cents==null?'':row.fee_cents/100,.01)+
+      field('active','Disponible en pedidos',row.active??true,{type:'checkbox'})+
+      '<p class="full form-help">Usa 0 para envío gratis. Deja la tarifa vacía si todavía está por definir.</p>',form=>{
+      const data=parsed(form,{bool:['active']});
+      data.distance_m=data.distance_m===''?null:Number(data.distance_m);
+      data.fee_cents=optionalCents(data.fee_cents);
+      return row.id?patch(ctx.api,'/delivery-zones/'+row.id,{...data,version:row.version}):post(ctx.api,'/delivery-zones',data);
+    },ctx.reload);
+  }
+  if(setup) {
+    const host=ctx.host.querySelector('[data-zones]');
+    const filter=ctx.host.querySelector('[name=zone_filter]');
+    const searchKey=name=>name.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
+    function drawZones() {
+      const query=searchKey(filter.value.trim());
+      host.innerHTML=table(['Zona','C. P.','Distancia','Tarifa','Estado','Acciones'],zones.filter(row=>searchKey(row.name+' '+row.postal_code).includes(query)).map(row=>[
+        esc(row.name),esc(row.postal_code),row.distance_m===null?'Por confirmar':numeric(row.distance_m)+' m',
+        row.fee_cents===null?'Por definir':money(row.fee_cents),
+        badge(row.active?(row.fee_cents===null?'Pendiente de tarifa':'Activa'):'Inactiva'),action('Editar','zone-edit',row.id)
+      ]),'Sin zonas que coincidan');
+      on(host,'[data-zone-edit]',control=>zoneForm(findRow(zones,control,'zoneEdit')));
+    }
+    filter.oninput=drawZones;
+    drawZones();
+  }
+  on(ctx.host,'[data-zone]',()=>zoneForm());
+  function staffForm(row={}) {
+    return dialogForm(row.id?'Editar persona':'Añadir persona',named('name','Nombre',row.name)+named('position','Puesto (ej. Mesero o Cocinera)',row.position)+
+      field('serves_orders','Puede atender comandas',row.serves_orders??false,{type:'checkbox'})+
+      field('active','Activo',row.active??true,{type:'checkbox'}),form=>{
+      const data=parsed(form,{bool:['serves_orders','active']});
+      return row.id?patch(ctx.api,'/staff/'+row.id,{...data,version:row.version}):post(ctx.api,'/staff',data);
+    },ctx.reload);
+  }
+  on(ctx.host,'[data-staff]',()=>staffForm());
+  on(ctx.host,'[data-staff-edit]',control=>staffForm(findRow(staff,control,'staffEdit')));
   const roleFields=(selected=[])=>roles.roles.map(row=>field('role_'+row.id,row.name,selected.includes(row.id),{type:'checkbox'})).join('');
   const roleValues=form=>roles.roles.filter(row=>form.elements['role_'+row.id]?.checked).map(row=>row.id);
   on(ctx.host,'[data-user]',()=>dialogForm('Autorizar cuenta',field('email','Correo de Google','',{type:'email',required:true})+

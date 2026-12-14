@@ -27,12 +27,14 @@ function contactLines(order) {
 function ticketParts(db,order,user,zone,now) {
   const time = new Intl.DateTimeFormat('es-MX',{ hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:zone }).format(now);
   const acceptedBy = printable(user.name);
+  const attendant = printable(order.attendant_name);
   const header = [
     '{center}{b}WESTERN STEAK HOUSE{/b}{/center}',
     '{b}Comanda #' + order.id + '{/b}',
     channels[order.channel],
-    'Aceptado a las ' + time + (acceptedBy ? ' / ' + acceptedBy : '')
-  ].join(lineBreak) + lineBreak;
+    'Aceptado a las ' + time + (acceptedBy ? ' / ' + acceptedBy : ''),
+    attendant && attendant!==acceptedBy ? 'Mesero: ' + attendant : ''
+  ].filter(Boolean).join(lineBreak) + lineBreak;
   const textBlocks = db.prepare('SELECT name,quantity,notes FROM order_items WHERE order_id=? ORDER BY id').all(order.id)
     .map(item => '{b}' + item.quantity + ' x ' + printable(item.name) + '{/b}' + lineBreak +
       (item.notes ? '  Nota: ' + printable(item.notes) + lineBreak : ''));

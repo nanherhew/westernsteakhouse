@@ -9,6 +9,16 @@ export const numeric = value => value===null || value===undefined ? '—' : numb
 export const percent = value => value===null || value===undefined ? '—' : numeric(value)+' %';
 export const mxDay = ()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City'}).format(new Date());
 export const toCents = value => Math.round(Number(value)*100);
+export function saleOptions(product) {
+  if (!product.available) return [];
+  if (!product.variants?.length) return [{
+    key:String(product.id), product_id:product.id, name:product.name, price_cents:product.price_cents
+  }];
+  return product.variants.filter(row=>row.available).map(row=>({
+    key:product.id+':'+row.id, product_id:product.id, variant_id:row.id, variant_name:row.name,
+    name:product.name+' · '+row.name, price_cents:row.price_cents??product.price_cents
+  }));
+}
 export const stateText = {
   pending:'Pendiente',accepted:'Aceptado',preparing:'En preparación',ready:'Listo',delivered:'Entregado',closed:'Cerrado',
   cancelled:'Cancelado',confirmed:'Confirmada',declined:'Rechazada',reviewed:'Revisada',

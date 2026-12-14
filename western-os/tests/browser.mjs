@@ -91,26 +91,75 @@ try{
   await admin.getByRole('tab',{name:'Gramaje',exact:true}).click();
   await admin.getByRole('button',{name:'Calcular',exact:true}).click();
   await admin.getByText('$27.00',{exact:true}).first().waitFor();
-  const product=await owner.call('/products','POST',{name:'Producto de prueba',category:'Pruebas',price_cents:9950,available:true,published:true});
-  assert.equal(product.status,201);
+  await admin.getByRole('tab',{name:'Ingredientes',exact:true}).click();
+  await admin.getByRole('button',{name:'Nuevo ingrediente'}).click();
+  const dialog=admin.getByRole('dialog');
+  await dialog.getByRole('textbox',{name:'Nombre',exact:true}).fill('Ingrediente sin cotizar');
+  await dialog.getByRole('button',{name:'Guardar'}).click();
+  await admin.getByText('Falta indicar costo de compra',{exact:false}).waitFor();
+  await admin.getByRole('tab',{name:'Recetas',exact:true}).click();
+  await admin.getByRole('button',{name:'Nueva receta'}).click();
+  await dialog.getByRole('textbox',{name:'Nombre',exact:true}).fill('Receta sin costear');
+  await dialog.getByRole('button',{name:'Guardar'}).click();
+  await admin.getByText('Datos por completar',{exact:true}).waitFor();
+
+  await admin.goto(app.origin+'/admin#ajustes');
+  await admin.getByRole('button',{name:'Añadir persona'}).click();
+  await dialog.getByRole('textbox',{name:'Nombre',exact:true}).fill('Ana');
+  await dialog.getByRole('textbox',{name:/^Puesto/}).fill('Mesera');
+  await dialog.getByRole('checkbox',{name:'Puede atender comandas'}).check();
+  await dialog.getByRole('button',{name:'Guardar'}).click();
+  await admin.getByText('Ana',{exact:true}).waitFor();
+  await admin.getByRole('searchbox',{name:'Buscar colonia o código postal'}).fill('el encanto');
+  await admin.locator('tr').filter({hasText:'El Encanto'}).getByRole('button',{name:'Editar'}).click();
+  await dialog.getByRole('spinbutton',{name:'Tarifa (MXN)'}).fill('10');
+  await dialog.getByRole('button',{name:'Guardar'}).click();
+  await admin.locator('tr').filter({hasText:'El Encanto'}).getByText('$10.00',{exact:true}).waitFor();
+
+  await admin.goto(app.origin+'/admin#menu');
+  await admin.getByRole('button',{name:'Nuevo platillo'}).click();
+  await dialog.getByRole('textbox',{name:'Nombre',exact:true}).fill('Tacos de prueba');
+  await dialog.getByRole('textbox',{name:'Categoría',exact:true}).fill('Pruebas');
+  await dialog.getByRole('spinbutton',{name:'Precio público (MXN)'}).fill('99.50');
+  await dialog.getByRole('checkbox',{name:'Publicar en el sitio'}).check();
+  await dialog.getByRole('checkbox',{name:'Tiene variantes'}).check();
+  await dialog.getByRole('textbox',{name:'Nombre de la variante'}).fill('Pastor');
+  await dialog.getByRole('button',{name:'Agregar variante'}).click();
+  await dialog.getByRole('textbox',{name:'Nombre de la variante'}).nth(1).fill('Bistec');
+  await dialog.getByRole('spinbutton',{name:'Precio propio (MXN)'}).nth(1).fill('109.50');
+  assert.ok(await dialog.evaluate(element=>element.scrollWidth<=element.clientWidth+1),'Editor de variantes desborda en teléfono');
+  await dialog.getByRole('button',{name:'Guardar'}).click();
+  await admin.getByText('Pastor, Bistec',{exact:true}).waitFor();
   await page.goto(app.origin+'/menu');
+  await page.getByRole('combobox',{name:'Variante de Tacos de prueba'}).selectOption({label:'Bistec · $109.50'});
   await page.getByRole('button',{name:'Agregar'}).click();
+  await page.getByText('Tacos de prueba · Bistec',{exact:true}).waitFor();
+  await page.getByRole('combobox',{name:'Entrega'}).selectOption('delivery');
+  await page.getByRole('combobox',{name:'Zona de entrega'}).selectOption({label:'El Encanto · $10.00'});
   await page.getByRole('textbox',{name:'Nombre',exact:true}).fill('Cliente de prueba');
   await page.getByRole('textbox',{name:'Teléfono',exact:true}).fill('993 111 2222');
+  await page.getByRole('textbox',{name:'Dirección y referencias'}).fill('Calle de prueba');
   await page.getByRole('button',{name:'Enviar pedido'}).click();
   await page.getByRole('link',{name:'Consultar estado'}).click();
   await page.getByText('Estado actual').waitFor();
   await admin.goto(app.origin+'/admin#pos');
   await admin.getByRole('button',{name:'Abrir',exact:true}).click();
+  await dialog.getByRole('button',{name:'Asignar mesero'}).click();
+  await dialog.getByRole('combobox',{name:'Mesero'}).selectOption({label:'Ana'});
+  await dialog.getByRole('button',{name:'Guardar'}).click();
+  await dialog.getByText('Mesero · Ana',{exact:true}).waitFor();
   await admin.getByRole('button',{name:'Aceptar pedido'}).click();
   await admin.getByRole('table').getByText('Aceptado',{exact:true}).waitFor();
   await admin.getByRole('button',{name:'Abrir',exact:true}).click();
   await admin.getByRole('status').filter({ hasText:'Comanda en espera de impresión' }).waitFor();
 
   const now=Date.now();
-  const fetchPoint=async url=>{
+  const fetchPoint=async (url,options)=>{
     if(url.includes('/list?')) return Response.json({ data:{ terminals:[{ id:'NEWLAND_N950__TEST1421',operating_mode:'PDV' }] } });
-    if(url.endsWith('/actions')) return Response.json({ id:'action-browser',status:'created' },{ status:201 });
+    if(url.endsWith('/actions')) {
+      assert.match(JSON.parse(options.body).content,/Mesero: Ana.*Tacos de prueba · Bistec/);
+      return Response.json({ id:'action-browser',status:'created' },{ status:201 });
+    }
     return Response.json({ status:'processed' });
   };
   await processPointPrint(app.db,app.config.pointPrinter,{ now,fetchPoint });
@@ -127,7 +176,7 @@ try{
   await page.getByRole('spinbutton',{name:'Número de personas'}).fill('2');
   await page.getByRole('button',{name:'Enviar solicitud'}).click();
   await page.getByText('Está pendiente de confirmación.',{exact:false}).waitFor();
-  console.log('Flujos de gramaje, pedido público, seguimiento, impresión de comanda y reservación verificados en Chromium.');
+  console.log('Costos incompletos, personal, tarifas, variantes, pedido público, seguimiento, impresión y reservación verificados en Chromium.');
   assert.deepEqual(failures,[]);
 }finally{
   await browser?.close();
