@@ -55,7 +55,9 @@ async function renderMenu() {
     const delivery=zones.length?[['pickup','Para recoger'],['delivery','Servicio a domicilio']]:[['pickup','Para recoger']];
     const form=field('channel','Entrega','pickup',{list:delivery,full:true})+required('contact_name','Nombre')+required('phone','Teléfono','tel')+
       '<div class="full" data-delivery hidden>'+field('delivery_zone_id','Zona de entrega','',{list:[['','Seleccionar…'],...zones.map(zone=>[zone.id,zone.name+' · '+money(zone.fee_cents)])]})+
-      field('address','Dirección y referencias')+'</div>'+
+      field('address','Calle y número')+
+      field('delivery_reference','Referencias de entrega','',{placeholder:'Entre calles, portón o número interior'})+
+      field('delivery_map_url','Enlace de Google Maps (opcional)','',{type:'url'})+'</div>'+
       field('method','Método de pago','cash',{list:methodList,full:true})+field('notes','Notas del pedido','',{type:'textarea',full:true})+honey+legal+
       '<div class="full customer-total"><span>Total estimado</span><span id="total"></span></div>';
     const previous=cartHost.querySelector('form');
@@ -68,12 +70,18 @@ async function renderMenu() {
       element.querySelector('[data-delivery]').hidden=!isDelivery;
       element.elements.delivery_zone_id.required=isDelivery;
       element.elements.address.required=isDelivery;
+      element.elements.delivery_map_url.disabled=!isDelivery;
       const fee=isDelivery?(zones.find(zone=>zone.id===Number(element.elements.delivery_zone_id.value))?.fee_cents || 0):0;
       $('#total').textContent=money([...cart].reduce((sum,[id,quantity])=>sum+byId.get(id).price_cents*quantity,fee));
     };
     const send=async form=>{
       const data=parsed(form,{number:['delivery_zone_id'],nullable:['delivery_zone_id']});
-      if(data.channel!=='delivery'){data.delivery_zone_id=null;data.address='';}
+      if(data.channel!=='delivery'){
+        data.delivery_zone_id=null;
+        data.address='';
+        delete data.delivery_reference;
+        delete data.delivery_map_url;
+      }
       data.items=[...cart].map(([key,quantity])=>{
         const {product_id,variant_id}=byId.get(key);
         return {product_id,variant_id,quantity};

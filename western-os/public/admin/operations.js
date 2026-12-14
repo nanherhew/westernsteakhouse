@@ -2,6 +2,7 @@ import { $,badge,button,dialogForm,empty,esc,field,formMarkup,head,labelState,me
 import { listAll,units } from './costs.js';
 import { receiptDialog } from './ocr.js';
 import { orderPicker,readOrderLines } from './order-picker.js';
+import { deliveryMapUrl } from '../order-location.js';
 
 const methods=[['cash','Efectivo'],['card','Tarjeta'],['transfer','Transferencia']];
 const channels=[['pickup','Para recoger'],['delivery','Domicilio'],['dine-in','En restaurante'],['event','Evento']];
@@ -181,6 +182,10 @@ function attendantChoices(staff,row={}) {
   if (row.attendant_id && !staff.some(person=>person.id===row.attendant_id)) choices.push([row.attendant_id,row.attendant_name]);
   return choices;
 }
+function deliveryLocationFields(row={}) {
+  return field('delivery_reference','Referencias de entrega',row.delivery_reference,{full:true,placeholder:'Entre calles, portón o número interior'})+
+    field('delivery_map_url','Enlace de Google Maps (opcional)',row.delivery_map_url,{type:'url',full:true});
+}
 async function pos(ctx) {
   const [orders,tables]=await Promise.all([ctx.api('/orders'),ctx.api('/tables')]);
   if(!ctx.active())return;
@@ -201,18 +206,33 @@ async function pos(ctx) {
       select('method','Método previsto','cash',methods)+select('table_id','Mesa',tableId,[['','Ninguna'],...nameList(tables.filter(row=>!row.order_id))],false)+
       select('attendant_id','Mesero','',attendantChoices(staff),false)+
       select('delivery_zone_id','Zona de entrega','',[['','Ninguna'],...zones.map(zone=>[zone.id,zone.name+' · '+money(zone.fee_cents)])],false)+
-      field('contact_name','Cliente')+field('phone','Teléfono','',{type:'tel'})+field('address','Dirección y referencias')+note('notes','Notas'),
+      field('contact_name','Cliente')+field('phone','Teléfono','',{type:'tel'})+
+      field('address','Calle y número','',{full:true})+'<div class="full" data-delivery-location hidden>'+deliveryLocationFields()+'</div>'+
+      note('notes','Notas'),
       picker.render,
       (common,items)=>post(ctx.api,'/orders',{...common,request_id:requestId,table_id:Number(common.table_id)||null,
         delivery_zone_id:Number(common.delivery_zone_id)||null,attendant_id:Number(common.attendant_id)||null,
+        delivery_reference:common.channel==='delivery'?common.delivery_reference:undefined,
+        delivery_map_url:common.channel==='delivery'?common.delivery_map_url:undefined,
         items:readOrderLines(items)}),ctx.reload);
+    const form=host.querySelector('form');
+    function updateDelivery() {
+      const isDelivery=form.elements.channel.value==='delivery';
+      form.elements.address.required=isDelivery;
+      form.elements.delivery_zone_id.required=isDelivery;
+      form.querySelector('[data-delivery-location]').hidden=!isDelivery;
+      form.elements.delivery_map_url.disabled=!isDelivery;
+    }
+    form.elements.channel.onchange=updateDelivery;
+    updateDelivery();
     picker.wire(host);
   }
   async function edit(row){
     const [products,staff]=await Promise.all([ctx.api('/products'),ctx.api('/staff?available=1')]);
     const picker=orderPicker(products,row.items);
     const host=multiDialog('Editar pedido #'+row.id,field('contact_name','Cliente',row.contact_name)+
-      field('phone','Teléfono',row.phone,{type:'tel'})+field('address','Dirección y referencias',row.address)+
+      field('phone','Teléfono',row.phone,{type:'tel'})+field('address','Calle y número',row.address,{full:true,required:row.channel==='delivery'})+
+      (row.channel==='delivery'?deliveryLocationFields(row):'')+
       select('attendant_id','Mesero',row.attendant_id,attendantChoices(staff,row),false)+note('notes','Notas',row.notes)+
       field('reason','Motivo del cambio','',{type:'textarea',full:true,required:true}),
       picker.render,(common,items)=>patch(ctx.api,'/orders/'+row.id,{...common,version:row.version,
@@ -226,14 +246,20 @@ async function pos(ctx) {
     const row=await ctx.api('/orders/'+id);
     const step=nextOrder[row.state];
     const unpaid=row.total_cents-row.paid_cents;
+    const mapUrl=deliveryMapUrl(row);
+    const location=[row.delivery_zone_name,row.delivery_postal_code && 'C.P. '+row.delivery_postal_code].filter(Boolean).join(' · ');
     const controls=(row.can_edit?button('Editar pedido','data-edit-order'):'')+
       (!['closed','cancelled'].includes(row.state)?button(row.customer_id?'Cambiar cliente vinculado':'Vincular cliente','data-link-customer','','users'):'')+
       (row.state==='pending'?button(row.attendant_id?'Cambiar mesero':'Asignar mesero','data-assign-attendant'):'')+
       (step&&(row.state!=='delivered'||canPay&&unpaid===0)?button(step[1],'data-progress','primary'):'')+
       (canPay&&unpaid>0&&!['pending','cancelled','closed'].includes(row.state)?button('Registrar pago','data-pay','','banknote'):'')+
       (['pending','accepted','preparing','ready'].includes(row.state)&&row.paid_cents===0?button('Cancelar','data-cancel','danger'):'')+
-      button('Imprimir ticket','data-print','','receipt');
-    const host=showDialog('Pedido #'+id,'<p>'+esc(row.contact_name)+' '+esc(row.phone)+'</p><p>'+esc(row.address)+'</p><p>'+esc(row.notes)+'</p>'+
+      (row.can_point_print?button('Imprimir ticket','data-print'+(row.point_print==='pending'?' disabled':''),'','receipt'):'');
+    const host=showDialog('Pedido #'+id,'<p>'+esc(row.contact_name)+' '+esc(row.phone)+'</p><p>'+esc(row.address)+'</p>'+
+      (location?'<p>'+esc(location)+'</p>':'')+
+      (row.delivery_reference?'<p><strong>Referencias</strong> · '+esc(row.delivery_reference)+'</p>':'')+
+      (mapUrl?'<p><a href="'+esc(mapUrl)+'" target="_blank" rel="noopener noreferrer">Abrir en Google Maps</a></p>':'')+
+      '<p>'+esc(row.notes)+'</p>'+
       (row.attendant_name?'<p><strong>Mesero</strong> · '+esc(row.attendant_name)+'</p>':'')+
       '<div class="result-grid">'+metric('Estado',labelState(row.state))+metric('Total',money(row.total_cents))+metric('Saldo',money(unpaid))+'</div>'+
       panel('Comanda',table(['Platillo','Cantidad','Precio','Nota'],row.items.map(item=>[
@@ -247,7 +273,12 @@ async function pos(ctx) {
     on(host,'[data-edit-order]',()=>edit(row));
     on(host,'[data-progress]',()=>patchOrder(ctx,'/orders',row,step[0]).then(finish));
     on(host,'[data-cancel]',()=>dialogForm('Cancelar pedido',named('reason','Motivo'),form=>patchOrder(ctx,'/orders',row,'cancelled',parsed(form).reason),ctx.reload,'Confirmar cancelación'));
-    on(host,'[data-print]',()=>window.print());
+    on(host,'[data-print]',async control=>{
+      control.disabled=true;
+      await post(ctx.api,'/orders/'+id+'/print',{request_id:crypto.randomUUID()});
+      notify('Ticket enviado a la cola de la Point');
+      if ($('#dialog').open && control.isConnected) await detail(id);
+    });
     on(host,'[data-refresh-print]',()=>detail(id));
     on(host,'[data-assign-attendant]',async()=>{
       const staff=await ctx.api('/staff?available=1');

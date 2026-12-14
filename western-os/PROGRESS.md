@@ -81,3 +81,11 @@ El punto de venta muestra primero el nombre del platillo. Alitas habilita piezas
 Los pedidos pendientes, aceptados, en preparación y listos se pueden editar desde el punto de venta. El motivo, la hora y el usuario quedan registrados. Cocina muestra el cambio y la comanda actual. Para pedidos aceptados, la Point recibe una comanda actualizada. Si ya comenzó la preparación, el sistema aplica al inventario la diferencia entre las partidas anteriores y las nuevas.
 
 Pasaron 18 pruebas de Node.js y los recorridos de Chromium en ocho tamaños, incluyendo la edición móvil, el aviso de Cocina y la reimpresión con la Point simulada. Una migración sobre una base aislada con registros de la versión anterior conservó el catálogo, la comanda y el estado de impresión.
+
+## Reimpresión manual y ubicación de entrega
+
+**Imprimir ticket** envía otra copia a la Point del restaurante. La cola evita solicitudes duplicadas y el pedido conserva su estado. El ticket usa folio grande, secciones para las partidas y el contacto, y una marca de reimpresión.
+
+Los pedidos a domicilio guardan calle y número, referencias y un enlace opcional de Google Maps. El ticket incluye colonia, código postal cuando figura en la zona y un QR que abre el pin compartido o busca la dirección capturada. Los datos de contacto y la ubicación se leen al enviar la última parte.
+
+Pasaron 19 pruebas de Node.js y el recorrido de Chromium en ocho resoluciones. Se verificaron la reimpresión manual, el QR, la cola sin duplicados y la migración con un pedido anterior. La verificación de impresión usó una Point simulada.

@@ -29,6 +29,7 @@ async function orderFixture(app,overrides={}) {
     id:order.body.id,productId:product.id,
     detail:() => owner.call(path),
     transition:(state,version=1,reason='') => owner.call(path+'/state','PATCH',{ state,version,reason }),
+    print:(requestId=randomUUID()) => owner.call(path+'/print','POST',{ request_id:requestId }),
     anotherOrder:items => owner.call('/orders','POST',{ request_id:randomUUID(),channel:'pickup',method:'cash',items })
   };
 }
@@ -59,12 +60,16 @@ test('aceptar genera una comanda, y una respuesta perdida se recupera sin una se
     assert.equal(action.config.point.terminal_id,pointId);
     const [title,folio,channel,accepted,...lines] = action.content.split('{br}');
     assert.equal(title,'{center}{b}WESTERN STEAK HOUSE{/b}{/center}');
-    assert.equal(folio,'{b}Comanda #' + order.id + '{/b}');
-    assert.equal(channel,'En restaurante');
+    assert.equal(folio,'{center}{w}Comanda #' + order.id + '{/w}{/center}');
+    assert.equal(channel,'{center}{b}En restaurante{/b}{/center}');
     assert.match(accepted,/^Aceptado a las (?:[01]\d|2[0-3]):[0-5]\d \/ Propietario de prueba$/);
     assert.deepEqual(lines,[
+      '--------------------------------',
+      '{b}PLATILLOS{/b}',
       '{b}2 x Taco de bistec{/b}',
       '  Nota: Uno sin cebolla (qr)',
+      '--------------------------------',
+      '{b}DATOS DEL CLIENTE{/b}',
       'A nombre de: Cliente de prueba',
       'Teléfono: 9931112222',
       'Dirección: Calle de prueba 4',
@@ -150,6 +155,58 @@ test('editar una comanda en preparación conserva el precio, ajusta existencias 
   assert.equal((await call(path,'PATCH',{...change,version:updated.version,items:[{...line,quantity:1}]})).status,409);
   assert.equal((await call('/inventory')).body[0].stock,250);
   assert.equal(app.db.prepare('SELECT COUNT(*) AS count FROM point_print_jobs').get().count,2);
+});
+
+test('Imprimir ticket reenvía la comanda a la Point sin duplicar una solicitud',async t=>{
+  const app=await harness(printerConfig);
+  t.after(app.close);
+  const {call}=await app.login();
+  const {body:zone}=await call('/delivery-zones','POST',{name:'Colonia de prueba',postal_code:'86500',fee_cents:3500});
+  const map='https://maps.app.goo.gl/PedidoPrueba';
+  const order=await orderFixture(app,{channel:'delivery',table_id:null,delivery_zone_id:zone.id,
+    address:'Calle de prueba 4',delivery_reference:'Portón negro, junto al parque',delivery_map_url:map});
+  assert.equal((await order.detail()).body.can_point_print,false);
+  assert.equal((await order.print()).status,409);
+  assert.equal((await order.transition('accepted')).status,200);
+  assert.equal((await order.print()).status,409);
+
+  const sent=[];
+  let tickAt=Date.now();
+  const fetchPoint=async (url,options)=>{
+    if(url.includes('/list?')) return terminalList();
+    if(url.endsWith('/actions')){
+      sent.push({content:JSON.parse(options.body).content,key:options.headers['X-Idempotency-Key']});
+      return reply({id:'action-'+sent.length,status:'created'},201);
+    }
+    return reply({status:'processed'});
+  };
+  const printAndConfirm=async()=>{
+    tickAt=Math.max(tickAt,Date.now());
+    await processPointPrint(app.db,app.config.pointPrinter,{now:tickAt,fetchPoint});
+    tickAt+=2000;
+    await processPointPrint(app.db,app.config.pointPrinter,{now:tickAt,fetchPoint});
+  };
+  await printAndConfirm();
+  const requestId=randomUUID();
+  const responses=await Promise.all([order.print(requestId),order.print(requestId)]);
+  assert.deepEqual(responses.map(result=>result.status).sort(),[200,202]);
+  assert.equal((await order.print()).status,409);
+  assert.equal((await order.detail()).body.point_print,'pending');
+  await printAndConfirm();
+  assert.equal((await order.print(requestId)).body.point_print,'printed');
+  assert.equal(sent.length,2);
+  assert.notEqual(sent[0].key,sent[1].key);
+  assert.equal(sent[1].key,requestId);
+  assert.equal(sent[1].content.replace('{b}REIMPRESIÓN{/b}{br}',''),sent[0].content);
+  assert.match(sent[1].content,/\{b\}ENTREGA\{\/b\}.*Dirección: Calle de prueba 4.*Colonia \/ zona: Colonia de prueba.*C\.P\. 86500.*Referencias: Portón negro, junto al parque/);
+  assert.ok(sent[1].content.includes('{qr}'+map+'{/qr}'));
+  for(const row of app.db.prepare('SELECT content FROM point_print_jobs').all()){
+    assert.doesNotMatch(row.content,/Calle de prueba|Portón negro|PedidoPrueba/);
+  }
+  const detail=(await order.detail()).body;
+  assert.equal(detail.state,'accepted');
+  assert.equal(detail.version,2);
+  assert.equal(app.db.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='reprint'").get().count,1);
 });
 
 test('conserva las notas en pedidos largos y cancela una impresión que la Point todavía no recogió',async t => {

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { deliveryMapUrl } from '../public/order-location.js';
 
 const api = 'https://api.mercadopago.com/terminals/v1';
 const channels = { pickup:'Para recoger', delivery:'Domicilio', 'dine-in':'En restaurante', event:'Evento' };
@@ -7,38 +8,54 @@ const leaseLength = 30_000;
 const retryDelay = 5_000;
 const pollDelay = 2_000;
 const lineBreak = '{br}';
-const contactPlaceholder = '{contact}';
+const legacyContactPlaceholder = '{contact}';
+const contactPlaceholder = '{contact-details}';
+const section = label => '--------------------------------'+lineBreak+'{b}'+label+'{/b}'+lineBreak;
 
 function printable(value) {
   return String(value ?? '').replaceAll('{','(').replaceAll('}',')').replace(/[\s\p{Cc}]+/gu,' ').trim();
 }
 
-function contactLines(order) {
+function contactLines(order,legacy=false) {
   const name = printable(order.contact_name);
   const phone = printable(order.phone);
   const address = printable(order.address);
-  return [
+  const details = [
     name && 'A nombre de: ' + name,
     phone && 'Teléfono: ' + phone,
     address && 'Dirección: ' + address
-  ].filter(Boolean).map(line => line + lineBreak).join('');
+  ];
+  if (!legacy && order.channel==='delivery') {
+    const zoneName = printable(order.delivery_zone_name);
+    const zip = printable(order.delivery_postal_code);
+    const reference = printable(order.delivery_reference);
+    const mapUrl = deliveryMapUrl(order);
+    details.push(zoneName && 'Colonia / zona: '+zoneName,zip && 'C.P. '+zip,reference && 'Referencias: '+reference);
+    // Keep the QR readable on the narrow ticket. The full link remains in the order detail.
+    if (mapUrl && mapUrl.length<=480) details.push('{br}{center}{b}UBICACIÓN EN GOOGLE MAPS{/b}{/center}','{qr}'+mapUrl+'{/qr}');
+  }
+  const lines = details.filter(Boolean).map(line => line + lineBreak).join('');
+  return lines && !legacy ? section(order.channel==='delivery'?'ENTREGA':'DATOS DEL CLIENTE')+lines : lines;
 }
 
-function ticketParts(db,order,user,zone,now,edit) {
+function ticketParts(db,order,zone,{ updated,reprint }) {
   const clock = new Intl.DateTimeFormat('es-MX',{ hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:zone });
-  const acceptance = edit ? db.prepare(`SELECT h.created_at,u.name FROM order_history h LEFT JOIN users u ON u.id=h.user_id
-    WHERE h.order_id=? AND h.state='accepted' ORDER BY h.id LIMIT 1`).get(order.id) : null;
-  const acceptedBy = printable(acceptance?.name ?? (edit?'':user.name));
+  const time = value => clock.format(new Date(value.replace(' ','T')+'Z'));
+  const acceptance = db.prepare(`SELECT h.created_at,u.name FROM order_history h LEFT JOIN users u ON u.id=h.user_id
+    WHERE h.order_id=? AND h.state='accepted' ORDER BY h.id LIMIT 1`).get(order.id);
+  const edit = updated || reprint ? db.prepare(`SELECT edited_at,editor_name,reason FROM order_edits
+    WHERE order_id=? ORDER BY order_version DESC LIMIT 1`).get(order.id) : null;
+  const acceptedBy = printable(acceptance?.name);
   const attendant = printable(order.attendant_name);
-  const editor = printable(user.name);
-  const acceptedTime = acceptance ? clock.format(new Date(acceptance.created_at.replace(' ','T')+'Z')) : edit?'':clock.format(now);
+  const editor = printable(edit?.editor_name);
   const header = [
     '{center}{b}WESTERN STEAK HOUSE{/b}{/center}',
-    '{b}Comanda #' + order.id + '{/b}',
-    channels[order.channel],
+    '{center}{w}Comanda #' + order.id + '{/w}{/center}',
+    '{center}{b}'+channels[order.channel]+'{/b}{/center}',
+    reprint ? '{b}REIMPRESIÓN{/b}' : '',
     edit ? '{b}COMANDA ACTUALIZADA{/b}' : '',
-    acceptedTime ? 'Aceptado a las ' + acceptedTime + (acceptedBy ? ' / ' + acceptedBy : '') : '',
-    edit ? 'Cambio a las ' + clock.format(now) + (editor ? ' / ' + editor : '') : '',
+    acceptance ? 'Aceptado a las ' + time(acceptance.created_at) + (acceptedBy ? ' / ' + acceptedBy : '') : '',
+    edit ? 'Cambio a las ' + time(edit.edited_at) + (editor ? ' / ' + editor : '') : '',
     edit ? 'Motivo: ' + printable(edit.reason) : '',
     attendant && attendant!==acceptedBy ? 'Mesero: ' + attendant : ''
   ].filter(Boolean).join(lineBreak) + lineBreak;
@@ -49,7 +66,8 @@ function ticketParts(db,order,user,zone,now,edit) {
   const parts = [];
   let body = '';
   // Leave room for the part label in long orders.
-  const bodyLimit = 4096 - header.length - 32;
+  const itemsHeading = section('PLATILLOS');
+  const bodyLimit = 4096 - header.length - itemsHeading.length - 32;
   for (const block of textBlocks) {
     if (body && body.length + block.length > bodyLimit) {
       parts.push(body);
@@ -66,16 +84,22 @@ function ticketParts(db,order,user,zone,now,edit) {
   parts.push(body + (contact ? contactPlaceholder : ''));
   return parts.map((part,index) => header +
     (parts.length > 1 ? 'Parte ' + (index + 1) + '/' + parts.length + lineBreak : '') +
+    (part===contactPlaceholder?'':itemsHeading) +
     part);
 }
 
-export function enqueuePointPrint(db,config,order,user,now=Date.now(),edit=null) {
-  if (!config.pointPrinter || order.branch_id !== 1) return;
-  const { last_part } = db.prepare('SELECT COALESCE(MAX(part),0) AS last_part FROM point_print_jobs WHERE order_id=?').get(order.id);
+export const hasPointPrinter = (config,order) => Boolean(config.pointPrinter && order.branch_id===1);
+
+export function enqueuePointPrint(db,config,order,{ updated=false,requestId }={}) {
+  if (!hasPointPrinter(config,order)) return;
+  const now = Date.now();
+  const { last_part,revision } = db.prepare(`SELECT COALESCE(MAX(part),0) AS last_part,COALESCE(MAX(revision),-1)+1 AS revision
+    FROM point_print_jobs WHERE order_id=?`).get(order.id);
   const save = db.prepare(`INSERT INTO point_print_jobs(order_id,part,printer_suffix,content,request_key,next_attempt_at,expires_at,revision)
     VALUES (?,?,?,?,?,?,?,?)`);
-  ticketParts(db,order,user,config.zone,now,edit).forEach((content,index) => {
-    save.run(order.id,last_part+index+1,config.pointPrinter.suffix,content,randomUUID(),now,now+printWindow,edit?.version??0);
+  ticketParts(db,order,config.zone,{ updated,reprint:Boolean(requestId) }).forEach((content,index) => {
+    const key = index===0 && requestId ? requestId : randomUUID();
+    save.run(order.id,last_part+index+1,config.pointPrinter.suffix,content,key,now,now+printWindow,revision);
   });
 }
 
@@ -165,9 +189,12 @@ export async function processPointPrint(db,printer,{ fetchPoint=fetch, now=Date.
     }
     if (wasCancelled()) return change('cancelled');
     let content = job.content;
-    if (content.endsWith(contactPlaceholder)) {
-      const order = db.prepare('SELECT contact_name,phone,address FROM orders WHERE id=?').get(job.order_id);
-      content = content.slice(0,-contactPlaceholder.length) + contactLines(order);
+    const placeholder = [contactPlaceholder,legacyContactPlaceholder].find(value=>content.endsWith(value));
+    if (placeholder) {
+      const order = db.prepare(`SELECT o.channel,o.contact_name,o.phone,o.address,o.delivery_reference,o.delivery_map_url,
+        z.name AS delivery_zone_name,z.postal_code AS delivery_postal_code FROM orders o
+        LEFT JOIN delivery_zones z ON z.id=o.delivery_zone_id AND z.branch_id=o.branch_id WHERE o.id=?`).get(job.order_id);
+      content = content.slice(0,-placeholder.length) + contactLines(order,placeholder===legacyContactPlaceholder);
     }
     const action = await pointRequest(fetchPoint,printer,'/actions',{
       method:'POST',

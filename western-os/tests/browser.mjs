@@ -139,7 +139,8 @@ try{
   await page.getByRole('combobox',{name:'Zona de entrega'}).selectOption({label:'El Encanto · $10.00'});
   await page.getByRole('textbox',{name:'Nombre',exact:true}).fill('Cliente de prueba');
   await page.getByRole('textbox',{name:'Teléfono',exact:true}).fill('993 111 2222');
-  await page.getByRole('textbox',{name:'Dirección y referencias'}).fill('Calle de prueba');
+  await page.getByRole('textbox',{name:'Calle y número'}).fill('Calle de prueba 4');
+  await page.getByRole('textbox',{name:'Referencias de entrega'}).fill('Portón negro');
   await page.getByRole('button',{name:'Enviar pedido'}).click();
   await page.getByRole('link',{name:'Consultar estado'}).click();
   await page.getByText('Estado actual').waitFor();
@@ -153,12 +154,16 @@ try{
   await admin.getByRole('table').getByText('Aceptado',{exact:true}).waitFor();
   await admin.getByRole('button',{name:'Abrir',exact:true}).click();
   await admin.getByRole('status').filter({ hasText:'Comanda en espera de impresión' }).waitFor();
+  const mapUrl=await dialog.getByRole('link',{name:'Abrir en Google Maps'}).getAttribute('href');
+  assert.match(new URL(mapUrl).searchParams.get('query'),/Calle de prueba 4, El Encanto.*Cárdenas/);
 
   const now=Date.now();
   const fetchPoint=async (url,options)=>{
     if(url.includes('/list?')) return Response.json({ data:{ terminals:[{ id:'NEWLAND_N950__TEST1421',operating_mode:'PDV' }] } });
     if(url.endsWith('/actions')) {
-      assert.match(JSON.parse(options.body).content,/Mesero: Ana.*Tacos de prueba · Bistec/);
+      const content=JSON.parse(options.body).content;
+      assert.match(content,/Mesero: Ana.*PLATILLOS.*Tacos de prueba · Bistec.*ENTREGA.*Referencias: Portón negro/);
+      assert.ok(content.includes('{qr}'+mapUrl+'{/qr}'));
       return Response.json({ id:'action-browser',status:'created' },{ status:201 });
     }
     return Response.json({ status:'processed' });
@@ -200,6 +205,27 @@ try{
   await admin.bringToFront();
   await admin.getByRole('button',{name:'Actualizar impresión'}).click();
   await admin.getByRole('status').filter({hasText:'Comanda impresa'}).waitFor();
+
+  await admin.evaluate(()=>{window.print=()=>{throw new Error('La comanda abrió la impresión del navegador.');};});
+  await dialog.getByRole('button',{name:'Imprimir ticket',exact:true}).click();
+  await dialog.getByRole('status').filter({hasText:'Comanda en espera de impresión'}).waitFor();
+  assert.ok(await dialog.getByRole('button',{name:'Imprimir ticket',exact:true}).isDisabled());
+  const reprintAt=Date.now();
+  let printedCopy=false;
+  const fetchCopy=async (url,options)=>{
+    if(url.endsWith('/actions')){
+      const content=JSON.parse(options.body).content;
+      assert.match(content,/REIMPRESIÓN.*COMANDA ACTUALIZADA.*Motivo: Cliente pidió otra pieza.*2 x Tacos de prueba · Bistec/);
+      printedCopy=true;
+      return Response.json({id:'action-browser-copy',status:'created'},{status:201});
+    }
+    return fetchEdit(url,options);
+  };
+  await processPointPrint(app.db,app.config.pointPrinter,{now:reprintAt,fetchPoint:fetchCopy});
+  await processPointPrint(app.db,app.config.pointPrinter,{now:reprintAt+2000,fetchPoint:fetchCopy});
+  assert.ok(printedCopy);
+  await dialog.getByRole('button',{name:'Actualizar impresión'}).click();
+  await dialog.getByRole('status').filter({hasText:'Comanda impresa'}).waitFor();
 
   await page.goto(app.origin+'/reservar');
   const future=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City'}).format(new Date(Date.now()+7*86400000));

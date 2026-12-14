@@ -18,7 +18,8 @@ Todas las rutas API responden JSON y utilizan la sucursal de la sesión. Para mu
 | `GET/POST /api/products`; `PATCH /api/products/:id` | Catálogo, precio, publicación y variantes con precio o receta propios. |
 | `GET/POST /api/tables`; `GET/POST /api/delivery-zones`; `PATCH /api/delivery-zones/:id` | Mesas, código postal, distancia en metros, tarifa y disponibilidad por zona. |
 | `GET/POST /api/staff`; `PATCH /api/staff/:id`; `PATCH /api/orders/:id/attendant` | Personal de la sucursal y asignación de mesero. |
-| `GET/POST /api/orders`; `GET/PATCH /api/orders/:id`; `PATCH /api/orders/:id/state` | Las altas exigen un UUID en `request_id`. La edición admite pedidos pendientes, aceptados, en preparación y listos. Requiere versión, motivo y partidas. Las partidas existentes se identifican por `line_id`. |
+| `GET/POST /api/orders`; `GET/PATCH /api/orders/:id`; `PATCH /api/orders/:id/state` | Las altas exigen un UUID en `request_id`. La edición admite pedidos pendientes, aceptados, en preparación y listos. Requiere versión, motivo y partidas. Las partidas existentes se identifican por `line_id`. Para entregas se admiten `delivery_reference` y `delivery_map_url`. |
+| `POST /api/orders/:id/print` | Envía una copia de la comanda a la Point configurada. Requiere un UUID en `request_id` y un pedido aceptado o posterior que siga vigente. Si ya hay una impresión en espera, devuelve 409. |
 | `GET /api/kitchen`; `PATCH /api/kitchen/:id/state` | Comandas sin datos financieros, transiciones de preparación e historial de cambios con motivo, fecha y autor. |
 | `POST /api/orders/:id/payments`; `GET/POST /api/cash-sessions`; `POST /api/cash-sessions/:id/close` | Pagos idempotentes, apertura y cierre de caja. |
 | `GET/POST /api/customers`; `GET/PATCH /api/customers/:id`; `POST /api/customers/:id/anonymize` | Directorio, consentimiento e historial de cliente. |

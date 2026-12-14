@@ -6,7 +6,8 @@ import { D, createCostReader, rounded } from './costs.js';
 import { cents, changed, digest, found, HttpError, id, label, localDay, pathId, requirePermission, text, versioned } from './core.js';
 import { accrueLoyalty } from './customers.js';
 import { moveStock } from './supply.js';
-import { enqueuePointPrint, pointPrintStatus } from './point-printing.js';
+import { enqueuePointPrint, hasPointPrinter, pointPrintStatus } from './point-printing.js';
+import { isGoogleMapsLink } from '../public/order-location.js';
 
 const methods = z.enum(['cash','card','transfer']);
 const variant = z.object({ id:id.optional(), name:label(80), price_cents:cents.nullable().default(null),
@@ -18,25 +19,33 @@ const optionalId = id.nullish().transform(value => value ?? undefined);
 const orderLine = z.object({
   product_id:id, quantity:z.number().int().min(1).max(100), notes:text(200), variant_id:optionalId
 });
+const deliveryDetails = {
+  delivery_reference:z.string().trim().max(200).optional(),
+  delivery_map_url:z.string().trim().max(500).refine(value=>!value || isGoogleMapsLink(value),'Pega un enlace compartido de Google Maps.').optional()
+};
 const orderInput = z.object({
   request_id:z.uuid(), channel:z.enum(['pickup','delivery','dine-in','event']), table_id:id.nullable().default(null),
   contact_name:text(120), phone:text(30), address:text(350), notes:text(500), method:methods,
-  delivery_zone_id:id.nullable().default(null), items:z.array(orderLine).min(1).max(50), attendant_id:optionalId
+  delivery_zone_id:id.nullable().default(null), items:z.array(orderLine).min(1).max(50), attendant_id:optionalId,
+  ...deliveryDetails
 });
 const editOrderInput = z.object({
   ...versioned, reason:label(300), items:z.array(orderLine.extend({ line_id:id.optional() })).min(1).max(50),
   contact_name:z.string().trim().max(120).optional(), phone:z.string().trim().max(30).optional(),
   address:z.string().trim().max(350).optional(), notes:z.string().trim().max(500).optional(),
-  attendant_id:id.nullable().optional()
+  attendant_id:id.nullable().optional(), ...deliveryDetails
 });
 const editableOrderStates = ['pending','accepted','preparing','ready'];
+const printableOrder = order => !['pending','cancelled'].includes(order.state);
 const staffInput = z.object({ name:label(), position:label(70), serves_orders:z.boolean(), active:z.boolean().default(true) });
 const zoneInput = z.object({ name:label(100), fee_cents:cents.nullable().default(null),
   distance_m:z.number().int().min(0).max(1000000).nullable().default(null),
   postal_code:z.string().trim().regex(/^(?:\d{5})?$/).default(''), active:z.boolean().default(true) });
 const slidingDays = 14 * 86400000;
 const trackKey = (secret, value) => createHmac('sha256', secret).update('tracking:' + value).digest('base64url');
-const orderFor = (db,branch,id) => found(db.prepare('SELECT * FROM orders WHERE id=? AND branch_id=?').get(id,branch));
+const orderFor = (db,branch,id) => found(db.prepare(`SELECT o.*,z.name AS delivery_zone_name,z.postal_code AS delivery_postal_code
+  FROM orders o LEFT JOIN delivery_zones z ON z.id=o.delivery_zone_id AND z.branch_id=o.branch_id
+  WHERE o.id=? AND o.branch_id=?`).get(id,branch));
 const paidFor = (db,id) => db.prepare('SELECT COALESCE(SUM(cents),0) AS paid FROM payments WHERE order_id=?').get(id).paid;
 const attendantFor = (db,branch,staffId) => staffId ? found(db.prepare(
   'SELECT id,name FROM staff WHERE id=? AND branch_id=? AND active=1 AND serves_orders=1').get(staffId,branch)) : null;
@@ -135,10 +144,11 @@ export function createOrder(db, config, input, user = null) {
     const total = lines.reduce((sum,item) => sum + item.quantity * item.price_cents,zone?.fee_cents ?? 0);
     if (online && total===0) throw new HttpError(422,'El pedido en línea debe tener un importe mayor a cero.');
     const saved = db.prepare(`INSERT INTO orders(branch_id,source,channel,state,table_id,contact_name,phone,address,notes,method,delivery_zone_id,fee_cents,total_cents,
-      tracking_hash,tracking_expires,request_id,request_hash,attendant_id,attendant_name) VALUES (?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      tracking_hash,tracking_expires,request_id,request_hash,attendant_id,attendant_name,delivery_reference,delivery_map_url)
+      VALUES (?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(branch,online?'web':'pos',data.channel,table?.id??null,data.contact_name,data.phone,data.address,data.notes,data.method,zone?.id??null,
         zone?.fee_cents??0,total,tracking?digest(tracking):null,tracking?Date.now()+slidingDays:null,data.request_id,payloadHash,
-        attendant?.id??null,attendant?.name??'');
+        attendant?.id??null,attendant?.name??'',data.delivery_reference??'',data.delivery_map_url??'');
     const orderId = saved.lastInsertRowid;
     const insertLine = orderLineWriter(db);
     for (const line of lines) insertLine.run(orderId,...lineArguments(line));
@@ -226,7 +236,7 @@ function transition(db,config,user,orderId,input,mode) {
     }
     changed(db.prepare('UPDATE orders SET state=?,version=version+1 WHERE id=? AND version=?').run(input.state,orderId,input.version));
     db.prepare('INSERT INTO order_history(order_id,state,user_id,reason) VALUES (?,?,?,?)').run(orderId,input.state,user.id,input.reason);
-    if (input.state==='accepted') enqueuePointPrint(db,config,order,user);
+    if (input.state==='accepted') enqueuePointPrint(db,config,order);
     if (input.state==='closed') accrueLoyalty(db,config,user,{...order,state:'closed'});
     audit(db,user,'change-state','order',orderId,{ from:order.state,to:input.state });
     return { state:input.state,version:input.version+1,...(inventorySkipped.length?{ inventory_skipped:inventorySkipped }:{}) };
@@ -261,9 +271,9 @@ function editOrder(db,config,user,orderId,data) {
     const order = orderFor(db,branch,orderId);
     if (!editableOrderStates.includes(order.state)) throw new HttpError(409,'El pedido ya se entregó, cerró o canceló.');
     if (order.version!==data.version) throw new HttpError(409,'El pedido cambió. Vuelve a abrirlo para editar la versión actual.');
-    const fields = ['contact_name','phone','address','notes'];
+    const deliveryFields = ['contact_name','phone','address','delivery_reference','delivery_map_url'];
     const edited = { ...order };
-    for (const key of fields) if (data[key]!==undefined) edited[key]=data[key];
+    for (const key of [...deliveryFields,'notes']) if (data[key]!==undefined) edited[key]=data[key];
     if (order.channel==='delivery' && !edited.address) throw new HttpError(422,'Escribe la dirección de entrega.');
     if (data.attendant_id!==undefined && data.attendant_id!==order.attendant_id) {
       const attendant = attendantFor(db,branch,data.attendant_id);
@@ -293,7 +303,7 @@ function editOrder(db,config,user,orderId,data) {
         'Agregó '+line.quantity+' × '+line.name);
       return { ...(hasPrepared?preparedLine(readRecipe,line):line),id:item.line_id };
     });
-    if (fields.slice(0,3).some(key=>edited[key]!==order[key])) changes.push('Actualizó los datos del pedido.');
+    if (deliveryFields.some(key=>edited[key]!==order[key])) changes.push('Actualizó los datos del pedido.');
     if (edited.notes!==order.notes) changes.push('Cambió las notas generales.');
     if (edited.attendant_id!==order.attendant_id) changes.push('Cambió el mesero asignado.');
     if (!changes.length) throw new HttpError(422,'Haz al menos un cambio en el pedido.');
@@ -312,13 +322,14 @@ function editOrder(db,config,user,orderId,data) {
     }
 
     const version = order.version+1;
-    changed(db.prepare(`UPDATE orders SET contact_name=?,phone=?,address=?,notes=?,attendant_id=?,attendant_name=?,total_cents=?,version=?
-      WHERE id=? AND branch_id=? AND version=?`).run(edited.contact_name,edited.phone,edited.address,edited.notes,edited.attendant_id,
-      edited.attendant_name,total,version,orderId,branch,order.version));
+    changed(db.prepare(`UPDATE orders SET contact_name=?,phone=?,address=?,notes=?,attendant_id=?,attendant_name=?,total_cents=?,version=?,
+      delivery_reference=?,delivery_map_url=? WHERE id=? AND branch_id=? AND version=?`)
+      .run(edited.contact_name,edited.phone,edited.address,edited.notes,edited.attendant_id,edited.attendant_name,
+        total,version,edited.delivery_reference,edited.delivery_map_url,orderId,branch,order.version));
     const editorName = user.name || user.email;
     db.prepare('INSERT INTO order_edits(order_id,order_version,editor_id,editor_name,reason,changes) VALUES (?,?,?,?,?,?)')
       .run(orderId,version,user.id,editorName,data.reason,JSON.stringify(changes));
-    if (order.state!=='pending') enqueuePointPrint(db,config,edited,{...user,name:editorName},Date.now(),{ reason:data.reason,version });
+    if (order.state!=='pending') enqueuePointPrint(db,config,edited,{ updated:true });
     audit(db,user,'edit','order',orderId,{ reason:data.reason,version,total_cents:total });
     return { id:orderId,version,total_cents:total };
   });
@@ -381,11 +392,31 @@ export function ordersRouter(db,config) {
       FROM order_items WHERE order_id=? ORDER BY id`).all(row.id);
     const payments = db.prepare('SELECT method,cents,tip_cents,created_at FROM payments WHERE order_id=? ORDER BY id').all(row.id);
     res.json({ ...output,items,payments,can_edit:editableOrderStates.includes(row.state),edits:editLogRows(orderEditLog(db),row.id),
-      paid_cents:paidFor(db,row.id),point_print:pointPrintStatus(db,row.id) });
+      paid_cents:paidFor(db,row.id),point_print:pointPrintStatus(db,row.id),can_point_print:hasPointPrinter(config,row) && printableOrder(row) });
   });
   router.post('/orders',orders,(req,res) => res.status(201).json(createOrder(db,config,req.body,req.user)));
   router.patch('/orders/:id',orders,(req,res) => res.json(
     editOrder(db,config,req.user,pathId.parse(req.params.id),editOrderInput.parse(req.body))));
+  router.post('/orders/:id/print',orders,(req,res) => {
+    const orderId = pathId.parse(req.params.id);
+    const requestId = z.object({ request_id:z.uuid() }).parse(req.body).request_id;
+    const user = req.user;
+    const queued = transaction(db,() => {
+      const order = orderFor(db,user.branch_id,orderId);
+      const previous = db.prepare('SELECT order_id FROM point_print_jobs WHERE request_key=?').get(requestId);
+      if (previous) {
+        if (previous.order_id!==order.id) throw new HttpError(409,'La solicitud de impresión pertenece a otro pedido.');
+        return false;
+      }
+      if (!printableOrder(order)) throw new HttpError(409,'Solo puedes imprimir comandas de pedidos aceptados y vigentes.');
+      if (!hasPointPrinter(config,order)) throw new HttpError(409,'La Point no está configurada para esta sucursal.');
+      if (pointPrintStatus(db,order.id)==='pending') throw new HttpError(409,'Ya hay una impresión en espera para este pedido.');
+      enqueuePointPrint(db,config,order,{ requestId });
+      audit(db,user,'reprint','order',orderId);
+      return true;
+    });
+    res.status(queued?202:200).json({ point_print:pointPrintStatus(db,orderId) });
+  });
   router.patch('/orders/:id/state',orders,(req,res) => res.json(transition(db,config,req.user,pathId.parse(req.params.id),transitionInput.parse(req.body),'pos')));
   router.patch('/orders/:id/attendant',orders,(req,res) => {
     const input = z.object({ ...versioned,attendant_id:id.nullable() }).parse(req.body);
