@@ -7,32 +7,40 @@ const leaseLength = 30_000;
 const retryDelay = 5_000;
 const pollDelay = 2_000;
 const lineBreak = '{br}';
-const separator = '--------------------------------' + lineBreak;
+const contactPlaceholder = '{contact}';
 
 function printable(value) {
   return String(value ?? '').replaceAll('{','(').replaceAll('}',')').replace(/[\s\p{Cc}]+/gu,' ').trim();
 }
 
+function contactLines(order) {
+  const name = printable(order.contact_name);
+  const phone = printable(order.phone);
+  const address = printable(order.address);
+  return [
+    name && 'A nombre de: ' + name,
+    phone && 'Teléfono: ' + phone,
+    address && 'Dirección: ' + address
+  ].filter(Boolean).map(line => line + lineBreak).join('');
+}
+
 function ticketParts(db,order,user,zone,now) {
-  const table = db.prepare('SELECT name FROM restaurant_tables WHERE id=? AND branch_id=?').get(order.table_id,order.branch_id);
-  const place = table ? 'Mesa: ' + printable(table.name) : channels[order.channel];
-  const time = new Intl.DateTimeFormat('es-MX',{ dateStyle:'short',timeStyle:'short',timeZone:zone }).format(now);
+  const time = new Intl.DateTimeFormat('es-MX',{ hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:zone }).format(now);
+  const acceptedBy = printable(user.name);
   const header = [
-    '{center}{b}WESTERN STEAKHOUSE{/b}{/center}',
-    '{b}COMANDA #' + order.id + '{/b}',
-    place,
-    'Aceptada: ' + time,
-    user.name ? 'Atendió: ' + printable(user.name) : ''
-  ].filter(Boolean).join(lineBreak) + lineBreak;
+    '{center}{b}WESTERN STEAK HOUSE{/b}{/center}',
+    '{b}Comanda #' + order.id + '{/b}',
+    channels[order.channel],
+    'Aceptado a las ' + time + (acceptedBy ? ' / ' + acceptedBy : '')
+  ].join(lineBreak) + lineBreak;
   const textBlocks = db.prepare('SELECT name,quantity,notes FROM order_items WHERE order_id=? ORDER BY id').all(order.id)
     .map(item => '{b}' + item.quantity + ' x ' + printable(item.name) + '{/b}' + lineBreak +
       (item.notes ? '  Nota: ' + printable(item.notes) + lineBreak : ''));
-  if (order.notes) textBlocks.unshift('Notas del pedido: ' + printable(order.notes) + lineBreak);
 
   const parts = [];
   let body = '';
-  // Leave room for the part label and both separators.
-  const bodyLimit = 4096 - header.length - 2 * separator.length - 32;
+  // Leave room for the part label in long orders.
+  const bodyLimit = 4096 - header.length - 32;
   for (const block of textBlocks) {
     if (body && body.length + block.length > bodyLimit) {
       parts.push(body);
@@ -40,10 +48,16 @@ function ticketParts(db,order,user,zone,now) {
     }
     body += block;
   }
-  parts.push(body);
+  const contact = contactLines(order);
+  if (body.length + contact.length > bodyLimit) {
+    parts.push(body);
+    body = '';
+  }
+  // Keep contact information in the order record and read it before sending the last part.
+  parts.push(body + (contact ? contactPlaceholder : ''));
   return parts.map((part,index) => header +
     (parts.length > 1 ? 'Parte ' + (index + 1) + '/' + parts.length + lineBreak : '') +
-    separator + part + separator);
+    part);
 }
 
 export function enqueuePointPrint(db,config,order,user,now=Date.now()) {
@@ -137,6 +151,11 @@ export async function processPointPrint(db,printer,{ fetchPoint=fetch, now=Date.
       if (!saved.changes) return;
     }
     if (wasCancelled()) return change('cancelled');
+    let content = job.content;
+    if (content.endsWith(contactPlaceholder)) {
+      const order = db.prepare('SELECT contact_name,phone,address FROM orders WHERE id=?').get(job.order_id);
+      content = content.slice(0,-contactPlaceholder.length) + contactLines(order);
+    }
     const action = await pointRequest(fetchPoint,printer,'/actions',{
       method:'POST',
       headers:{ 'Content-Type':'application/json','X-Idempotency-Key':job.request_key },
@@ -144,7 +163,7 @@ export async function processPointPrint(db,printer,{ fetchPoint=fetch, now=Date.
         type:'print',
         external_reference:'western-' + job.request_key,
         config:{ point:{ terminal_id:terminalId,subtype:'custom' } },
-        content:job.content
+        content
       })
     });
     if (typeof action?.id !== 'string' || !action.id) throw new PointError(true);

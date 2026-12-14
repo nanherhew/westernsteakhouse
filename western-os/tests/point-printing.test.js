@@ -20,7 +20,7 @@ async function orderFixture(app,overrides={}) {
   const table = (await owner.call('/tables','POST',{ name:'Terraza 4',area:'Terraza',seats:4 })).body;
   const order = await owner.call('/orders','POST',{
     request_id:randomUUID(),channel:'dine-in',table_id:table.id,method:'cash',
-    contact_name:'Cliente privado',phone:'9931112222',notes:'Separar para servir',
+    contact_name:'Cliente de prueba',phone:'9931112222',address:'Calle de prueba 4',notes:'Separar para servir',
     items:[{ product_id:product.id,quantity:2,notes:'Uno sin cebolla {qr}' }],...overrides
   });
   assert.equal(order.status,201);
@@ -41,7 +41,9 @@ test('aceptar genera una comanda, y una respuesta perdida se recupera sin una se
   const accept = await Promise.all([order.transition('accepted'),order.transition('accepted')]);
   assert.deepEqual(accept.map(result => result.status).sort(),[200,409]);
   assert.equal((await order.detail()).body.point_print,'pending');
-  assert.equal(app.db.prepare('SELECT COUNT(*) AS total FROM point_print_jobs').get().total,1);
+  const queued = app.db.prepare('SELECT content FROM point_print_jobs').all();
+  assert.equal(queued.length,1);
+  assert.doesNotMatch(queued[0].content,/Cliente de prueba|9931112222|Calle de prueba/);
   const requests = new Map();
   let attempts = 0;
   const fetchPoint = async (url,options) => {
@@ -55,12 +57,20 @@ test('aceptar genera una comanda, y una respuesta perdida se recupera sin una se
     const action = JSON.parse(options.body);
     assert.equal(action.type,'print');
     assert.equal(action.config.point.terminal_id,pointId);
-    assert.match(action.content,/Terraza 4/);
-    assert.match(action.content,/Atendió: Propietario de prueba/);
-    assert.match(action.content,/2 x Taco de bistec/);
-    assert.match(action.content,/Uno sin cebolla \(qr\)/);
-    assert.match(action.content,/Separar para servir/);
-    assert.doesNotMatch(action.content,/Cliente privado|9931112222/);
+    const [title,folio,channel,accepted,...lines] = action.content.split('{br}');
+    assert.equal(title,'{center}{b}WESTERN STEAK HOUSE{/b}{/center}');
+    assert.equal(folio,'{b}Comanda #' + order.id + '{/b}');
+    assert.equal(channel,'En restaurante');
+    assert.match(accepted,/^Aceptado a las (?:[01]\d|2[0-3]):[0-5]\d \/ Propietario de prueba$/);
+    assert.deepEqual(lines,[
+      '{b}2 x Taco de bistec{/b}',
+      '  Nota: Uno sin cebolla (qr)',
+      'A nombre de: Cliente de prueba',
+      'Teléfono: 9931112222',
+      'Dirección: Calle de prueba 4',
+      ''
+    ]);
+    assert.doesNotMatch(action.external_reference,/Cliente de prueba|9931112222|Calle de prueba/);
     attempts++;
     if (!requests.has(key)) {
       requests.set(key,action);

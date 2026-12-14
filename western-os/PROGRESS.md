@@ -52,6 +52,8 @@ El arranque ahora informa cuando el puerto ya está ocupado y conserva el motivo
 
 ## Impresión de comandas en Point
 
-Aceptar un pedido guarda su comanda en SQLite para la Point configurada. El envío usa una clave de idempotencia por impresión y se realiza en segundo plano. El detalle del pedido muestra el estado reportado por Mercado Pago. Los pedidos largos conservan las notas en varias partes numeradas.
+Aceptar un pedido guarda su comanda en SQLite para la Point configurada. El envío usa una clave de idempotencia por impresión y se realiza en segundo plano. El detalle del pedido muestra el estado reportado por Mercado Pago. Los pedidos largos conservan las notas por platillo en varias partes numeradas.
 
-Pasaron catorce pruebas automatizadas, incluida la recuperación tras perder una respuesta de Mercado Pago y la cancelación de una acción pendiente. Chromium verificó la aceptación desde la vista móvil y el estado de impresión con Mercado Pago simulado. Se comprobó el arranque y apagado con la impresión habilitada y una base de datos aislada. La Point del negocio ya imprimió una comanda por la API en una prueba manual. Falta activar el conector en el Codespace del negocio y probar la impresión desde **Aceptar pedido** con esa terminal.
+Pasaron catorce pruebas automatizadas, incluida la recuperación tras perder una respuesta de Mercado Pago y la cancelación de una acción pendiente. Chromium verificó la aceptación desde la vista móvil y el estado de impresión con Mercado Pago simulado. Se comprobó el arranque y apagado con la impresión habilitada y una base de datos aislada. El usuario confirmó que **Aceptar pedido** imprimió una comanda en la Point del negocio.
+
+Se verificó con datos ficticios el nuevo orden de la comanda. Imprime el encabezado **WESTERN STEAK HOUSE**, folio, tipo de pedido, hora y nombre de quien lo aceptó, platillos con sus notas y, al final, los datos de contacto capturados en el pedido. La cola lee esos datos del pedido al enviar la última parte, sin guardar otra copia.
