@@ -24,15 +24,22 @@ function contactLines(order) {
   ].filter(Boolean).map(line => line + lineBreak).join('');
 }
 
-function ticketParts(db,order,user,zone,now) {
-  const time = new Intl.DateTimeFormat('es-MX',{ hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:zone }).format(now);
-  const acceptedBy = printable(user.name);
+function ticketParts(db,order,user,zone,now,edit) {
+  const clock = new Intl.DateTimeFormat('es-MX',{ hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:zone });
+  const acceptance = edit ? db.prepare(`SELECT h.created_at,u.name FROM order_history h LEFT JOIN users u ON u.id=h.user_id
+    WHERE h.order_id=? AND h.state='accepted' ORDER BY h.id LIMIT 1`).get(order.id) : null;
+  const acceptedBy = printable(acceptance?.name ?? (edit?'':user.name));
   const attendant = printable(order.attendant_name);
+  const editor = printable(user.name);
+  const acceptedTime = acceptance ? clock.format(new Date(acceptance.created_at.replace(' ','T')+'Z')) : edit?'':clock.format(now);
   const header = [
     '{center}{b}WESTERN STEAK HOUSE{/b}{/center}',
     '{b}Comanda #' + order.id + '{/b}',
     channels[order.channel],
-    'Aceptado a las ' + time + (acceptedBy ? ' / ' + acceptedBy : ''),
+    edit ? '{b}COMANDA ACTUALIZADA{/b}' : '',
+    acceptedTime ? 'Aceptado a las ' + acceptedTime + (acceptedBy ? ' / ' + acceptedBy : '') : '',
+    edit ? 'Cambio a las ' + clock.format(now) + (editor ? ' / ' + editor : '') : '',
+    edit ? 'Motivo: ' + printable(edit.reason) : '',
     attendant && attendant!==acceptedBy ? 'Mesero: ' + attendant : ''
   ].filter(Boolean).join(lineBreak) + lineBreak;
   const textBlocks = db.prepare('SELECT name,quantity,notes FROM order_items WHERE order_id=? ORDER BY id').all(order.id)
@@ -62,17 +69,19 @@ function ticketParts(db,order,user,zone,now) {
     part);
 }
 
-export function enqueuePointPrint(db,config,order,user,now=Date.now()) {
+export function enqueuePointPrint(db,config,order,user,now=Date.now(),edit=null) {
   if (!config.pointPrinter || order.branch_id !== 1) return;
-  const save = db.prepare(`INSERT INTO point_print_jobs(order_id,part,printer_suffix,content,request_key,next_attempt_at,expires_at)
-    VALUES (?,?,?,?,?,?,?)`);
-  ticketParts(db,order,user,config.zone,now).forEach((content,index) => {
-    save.run(order.id,index+1,config.pointPrinter.suffix,content,randomUUID(),now,now+printWindow);
+  const { last_part } = db.prepare('SELECT COALESCE(MAX(part),0) AS last_part FROM point_print_jobs WHERE order_id=?').get(order.id);
+  const save = db.prepare(`INSERT INTO point_print_jobs(order_id,part,printer_suffix,content,request_key,next_attempt_at,expires_at,revision)
+    VALUES (?,?,?,?,?,?,?,?)`);
+  ticketParts(db,order,user,config.zone,now,edit).forEach((content,index) => {
+    save.run(order.id,last_part+index+1,config.pointPrinter.suffix,content,randomUUID(),now,now+printWindow,edit?.version??0);
   });
 }
 
 export function pointPrintStatus(db,orderId) {
-  const states = db.prepare('SELECT state,expires_at FROM point_print_jobs WHERE order_id=?').all(orderId);
+  const states = db.prepare(`SELECT state,expires_at FROM point_print_jobs WHERE order_id=?
+    AND revision=(SELECT MAX(revision) FROM point_print_jobs WHERE order_id=?)`).all(orderId,orderId);
   if (!states.length) return null;
   if (states.every(job => job.state === 'printed')) return 'printed';
   const now = Date.now();
@@ -119,7 +128,9 @@ export async function processPointPrint(db,printer,{ fetchPoint=fetch, now=Date.
 
   const change = (state,delay=0,action=job.action_id) => db.prepare(`UPDATE point_print_jobs
     SET state=?,next_attempt_at=?,action_id=? WHERE id=? AND next_attempt_at=?`).run(state,now+delay,action,job.id,lease);
-  const wasCancelled = () => db.prepare("SELECT state='cancelled' AS cancelled FROM orders WHERE id=?").get(job.order_id).cancelled;
+  const wasCancelled = () => db.prepare(`SELECT state='cancelled' OR EXISTS (
+    SELECT 1 FROM point_print_jobs WHERE order_id=? AND revision>?
+  ) AS cancelled FROM orders WHERE id=?`).get(job.order_id,job.revision,job.order_id).cancelled;
   const expired = now >= job.expires_at;
   try {
     if (job.action_id) {

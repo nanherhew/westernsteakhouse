@@ -26,4 +26,4 @@ Al pulsar **Aceptar pedido**, Western OS guarda la comanda para la Point y el pe
 
 ### Cargar la carta de Western Steak House
 
-Ejecuta `npm run menu:import` desde `western-os/` en el servidor que tiene la base operativa. La carga inserta el catálogo y actualiza por nombre los precios y fotos de las coincidencias, conservando su inventario y publicación. Los productos nuevos están disponibles para caja y meseros. Para mostrarlos en el menú de clientes, actívalos desde **Menú público**.
+Ejecuta `npm run menu:import` desde `western-os/` en el servidor que tiene la base operativa. La carga inserta el catálogo y actualiza por nombre los precios de las coincidencias, conservando su inventario y publicación. Los productos nuevos están disponibles para caja y meseros. Para mostrarlos en el menú de clientes, actívalos desde **Menú público**.

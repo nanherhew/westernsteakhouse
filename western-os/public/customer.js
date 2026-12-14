@@ -1,4 +1,4 @@
-import { $,badge,button,empty,esc,field,formMarkup,labelState,link,menuPhoto,money,mxDay,panel,parsed,saleOptions,submit,table } from './admin/ui.js';
+import { $,badge,button,empty,esc,field,formMarkup,labelState,link,money,mxDay,panel,parsed,saleOptions,submit,table } from './admin/ui.js';
 
 const main=$('#content');
 const route=location.pathname;
@@ -36,16 +36,14 @@ async function renderMenu() {
     const select=variants?field('variant_'+row.id,'Variante de '+row.name,choices[0].key,{
       list:choices.map(choice=>[choice.key,choice.variant_name+' · '+money(choice.price_cents)])
     }):'';
-    return '<article class="customer-item"><div class="customer-dish"><div data-dish-photo>'+menuPhoto(choices[0]?.photo_path?choices[0]:row)+'</div>'+
+    return '<article class="customer-item"><div class="customer-dish">'+
       '<h3>'+esc(row.name)+'</h3>'+(row.description?'<p>'+esc(row.description)+'</p>':'')+select+
       '</div><div class="item-controls"><strong data-choice-price>'+money(choices[0]?.price_cents??row.price_cents)+'</strong>'+
       (choices.length?button('Agregar','data-add="'+row.id+'"','small primary'):badge('Agotado','warning'))+'</div></article>';
   }).join('')+'</div>')).join('');
-  const photoCredits=products.some(row=>row.photo_path || row.variants?.some(variant=>variant.photo_path)) ?
-    '<p class="menu-photo-credits"><a href="/menu-photos/creditos.txt">Créditos de las fotos</a></p>' : '';
   main.innerHTML=title('Menú y pedidos','Haz tu pedido para recoger o consulta las zonas de entrega.')+
     '<div class="customer-grid"><div>'+(items||panel('Menú digital',empty('El catálogo digital aún no está publicado','Puedes consultar la carta original del restaurante.','utensils')+link('Ver carta del restaurante','/#carta','book-open')))+
-    photoCredits+'</div><aside><section class="panel"><h2>Tu pedido</h2><div id="cart"></div></section></aside></div>';
+    '</div><aside><section class="panel"><h2>Tu pedido</h2><div id="cart"></div></section></aside></div>';
   const cart=new Map();
   const cartHost=$('#cart');
   let requestId=crypto.randomUUID();
@@ -107,7 +105,6 @@ async function renderMenu() {
     if(select) select.onchange=()=>{
       const choice=byId.get(select.value);
       card.querySelector('[data-choice-price]').textContent=money(choice.price_cents);
-      card.querySelector('[data-dish-photo]').innerHTML=menuPhoto(choice);
     };
     control.onclick=()=>{
       const id=select?.value??control.dataset.add;

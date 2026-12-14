@@ -72,6 +72,12 @@ Pasaron 16 pruebas de Node.js y los recorridos de Chromium en ocho tamaños. Las
 
 `npm run menu:import` carga 14 platillos o familias y 72 variantes en la sucursal principal. Es repetible y conserva los identificadores, recetas vinculadas y publicación de registros existentes. Los productos nuevos quedan disponibles en el punto de venta y se pueden publicar desde el catálogo.
 
-Porterhouse, Rib Eye, Cowboy y New York son cuatro platillos individuales. Cada uno tiene su precio y una fotografía de la carta. Las demás fotos de comida se recortaron de las láminas del restaurante. El archivo de créditos identifica la fotografía de referencia de los refrescos.
+Porterhouse, Rib Eye, Cowboy y New York son cuatro platillos individuales con su propio precio. Las cinco cervezas se pueden pedir por nombre.
 
-Pasaron 17 pruebas de Node.js, la carga repetida en una base aislada y el recorrido móvil de Chromium con las fotos del selector. Las cinco cervezas se pueden pedir por nombre. Queda pendiente el archivo de la hoja de bebidas para aislar las botellas de la carta.
+## Captura por platillo y cambios de comandas
+
+El punto de venta muestra primero el nombre del platillo. Alitas habilita piezas y después salsa. Boneless habilita gramos y después salsa. Tacos habilita el tipo de taco. El resto de los platillos del catálogo muestran sus variantes cuando corresponde. El menú digital y el panel ya no muestran fotos de platillos.
+
+Los pedidos pendientes, aceptados, en preparación y listos se pueden editar desde el punto de venta. El motivo, la hora y el usuario quedan registrados. Cocina muestra el cambio y la comanda actual. Para pedidos aceptados, la Point recibe una comanda actualizada. Si ya comenzó la preparación, el sistema aplica al inventario la diferencia entre las partidas anteriores y las nuevas.
+
+Pasaron 18 pruebas de Node.js y los recorridos de Chromium en ocho tamaños, incluyendo la edición móvil, el aviso de Cocina y la reimpresión con la Point simulada. Una migración sobre una base aislada con registros de la versión anterior conservó el catálogo, la comanda y el estado de impresión.

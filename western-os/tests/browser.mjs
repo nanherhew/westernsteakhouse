@@ -167,6 +167,39 @@ try{
   await processPointPrint(app.db,app.config.pointPrinter,{ now:now+2000,fetchPoint });
   await admin.getByRole('button',{name:'Actualizar impresión'}).click();
   await admin.getByRole('status').filter({ hasText:'Comanda impresa' }).waitFor();
+  const kitchen=await admin.context().newPage();
+  await kitchen.goto(app.origin+'/admin#cocina');
+  await kitchen.getByRole('heading',{name:'Comanda #1',exact:true}).waitFor();
+  await admin.bringToFront();
+  await dialog.getByRole('button',{name:'Editar pedido'}).click();
+  await dialog.getByRole('spinbutton',{name:'Cantidad',exact:true}).fill('2');
+  await dialog.getByRole('textbox',{name:'Nota de la partida'}).fill('Uno sin cebolla');
+  await dialog.getByRole('textbox',{name:'Motivo del cambio'}).fill('Cliente pidió otra pieza');
+  await dialog.getByRole('button',{name:'Guardar'}).click();
+  await dialog.waitFor({state:'hidden'});
+  await admin.getByRole('button',{name:'Abrir',exact:true}).click();
+  await dialog.getByText('Cambios del pedido',{exact:true}).waitFor();
+  await admin.getByRole('status').filter({ hasText:'Comanda en espera de impresión' }).waitFor();
+  await kitchen.bringToFront();
+  await kitchen.getByRole('status').filter({hasText:'Cambios en cocina · #1'}).waitFor({timeout:15000});
+  await kitchen.getByText('Cliente pidió otra pieza',{exact:false}).waitFor();
+  await kitchen.getByText('2 × Tacos de prueba · Bistec',{exact:true}).waitFor();
+  const nowEdit=Date.now();
+  const fetchEdit=async (url,options)=>{
+    if(url.includes('/list?')) return fetchPoint(url,options);
+    if(url.endsWith('/actions')) {
+      const content=JSON.parse(options.body).content;
+      assert.match(content,/COMANDA ACTUALIZADA.*Cambio a las .*Motivo: Cliente pidió otra pieza.*2 x Tacos de prueba · Bistec.*Uno sin cebolla/);
+      return Response.json({id:'action-browser-edit',status:'created'},{status:201});
+    }
+    return Response.json({status:'processed'});
+  };
+  await processPointPrint(app.db,app.config.pointPrinter,{now:nowEdit,fetchPoint:fetchEdit});
+  await processPointPrint(app.db,app.config.pointPrinter,{now:nowEdit+2000,fetchPoint:fetchEdit});
+  await kitchen.close();
+  await admin.bringToFront();
+  await admin.getByRole('button',{name:'Actualizar impresión'}).click();
+  await admin.getByRole('status').filter({hasText:'Comanda impresa'}).waitFor();
 
   await page.goto(app.origin+'/reservar');
   const future=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City'}).format(new Date(Date.now()+7*86400000));
@@ -182,17 +215,32 @@ try{
   importWesternMenu(app.db);
   await admin.goto(app.origin+'/admin#pos');
   await admin.getByRole('button',{name:'Nuevo pedido'}).click();
-  await dialog.getByRole('combobox',{name:'Platillo'}).selectOption({label:'Porterhouse · $599.00'});
-  const porterhouse=dialog.getByRole('img',{name:'Foto representativa de Porterhouse'});
-  await porterhouse.waitFor();
-  await porterhouse.scrollIntoViewIfNeeded();
-  assert.ok(await porterhouse.evaluate(async img=>{ await img.decode();return img.naturalWidth>0; }));
-  await dialog.getByRole('combobox',{name:'Platillo'}).selectOption({label:'Rib Eye · $429.00'});
-  const ribeye=dialog.getByRole('img',{name:'Foto representativa de Rib Eye'});
-  await ribeye.waitFor();
-  assert.match(await ribeye.getAttribute('src'),/rib-eye\.webp$/);
+  const product=dialog.getByRole('combobox',{name:'Platillo'});
+  const sauce=dialog.getByRole('combobox',{name:'Salsa'});
+  assert.equal(await sauce.count(),0);
+  for (const cut of ['Porterhouse','Rib Eye','Cowboy','New York']) {
+    await product.selectOption({label:cut});
+    assert.equal(await dialog.getByRole('combobox',{name:'Variante'}).count(),0);
+  }
+  await product.selectOption({label:'Tacos'});
+  await dialog.getByRole('combobox',{name:'Tipo de taco'}).selectOption({label:'Asada · $18.00'});
+  await product.selectOption({label:'Boneless'});
+  assert.ok(await sauce.isDisabled());
+  await dialog.getByRole('combobox',{name:'Gramos'}).selectOption({label:'250 g'});
+  await sauce.selectOption({label:'Mango habanero'});
+  await product.selectOption({label:'Alitas'});
+  assert.ok(await sauce.isDisabled());
+  await dialog.getByRole('combobox',{name:'Piezas'}).selectOption({label:'20 piezas'});
+  await sauce.selectOption({label:'Buffalo'});
+  await dialog.getByText('$310.00',{exact:true}).waitFor();
+  assert.equal(await dialog.getByRole('img').count(),0);
+  assert.ok(await dialog.evaluate(element=>element.scrollWidth<=element.clientWidth+1),'Selector desborda en teléfono');
+  await dialog.getByRole('button',{name:'Guardar'}).click();
+  await dialog.waitFor({state:'hidden'});
+  await admin.locator('tr').filter({hasText:'#2'}).getByRole('button',{name:'Abrir',exact:true}).click();
+  await dialog.getByText('Alitas · 20 piezas · Buffalo',{exact:true}).waitFor();
   console.log('Costos incompletos, personal, tarifas, variantes, pedido público, seguimiento, impresión y reservación verificados en Chromium.');
-  console.log('Selector de platillos con fotos distintas para Porterhouse y Rib Eye verificado en teléfono.');
+  console.log('Edición de comandas, aviso de Cocina, reimpresión y opciones de platillos verificadas en teléfono.');
   assert.deepEqual(failures,[]);
 }finally{
   await browser?.close();

@@ -15,13 +15,21 @@ const product = z.object({ name:label(), category:label(70), description:text(50
   recipe_id:id.nullable().default(null), available:z.boolean(), published:z.boolean(),
   variants:z.array(variant).max(50).optional() });
 const optionalId = id.nullish().transform(value => value ?? undefined);
+const orderLine = z.object({
+  product_id:id, quantity:z.number().int().min(1).max(100), notes:text(200), variant_id:optionalId
+});
 const orderInput = z.object({
   request_id:z.uuid(), channel:z.enum(['pickup','delivery','dine-in','event']), table_id:id.nullable().default(null),
   contact_name:text(120), phone:text(30), address:text(350), notes:text(500), method:methods,
-  delivery_zone_id:id.nullable().default(null), items:z.array(z.object({
-    product_id:id, quantity:z.number().int().min(1).max(100), notes:text(200), variant_id:optionalId
-  })).min(1).max(50), attendant_id:optionalId
+  delivery_zone_id:id.nullable().default(null), items:z.array(orderLine).min(1).max(50), attendant_id:optionalId
 });
+const editOrderInput = z.object({
+  ...versioned, reason:label(300), items:z.array(orderLine.extend({ line_id:id.optional() })).min(1).max(50),
+  contact_name:z.string().trim().max(120).optional(), phone:z.string().trim().max(30).optional(),
+  address:z.string().trim().max(350).optional(), notes:z.string().trim().max(500).optional(),
+  attendant_id:id.nullable().optional()
+});
+const editableOrderStates = ['pending','accepted','preparing','ready'];
 const staffInput = z.object({ name:label(), position:label(70), serves_orders:z.boolean(), active:z.boolean().default(true) });
 const zoneInput = z.object({ name:label(100), fee_cents:cents.nullable().default(null),
   distance_m:z.number().int().min(0).max(1000000).nullable().default(null),
@@ -33,17 +41,13 @@ const paidFor = (db,id) => db.prepare('SELECT COALESCE(SUM(cents),0) AS paid FRO
 const attendantFor = (db,branch,staffId) => staffId ? found(db.prepare(
   'SELECT id,name FROM staff WHERE id=? AND branch_id=? AND active=1 AND serves_orders=1').get(staffId,branch)) : null;
 
-function withPhoto({ photo_key,...row }) {
-  return /^[a-z0-9-]+$/.test(photo_key ?? '') ? { ...row,photo_path:'/menu-photos/'+photo_key+'.webp' } : row;
-}
-
 function withVariants(db,branch,products,canEdit=false) {
-  const grouped = Map.groupBy(db.prepare(`SELECT v.id,v.product_id,v.name,v.price_cents,v.recipe_id,v.available,v.photo_key
+  const grouped = Map.groupBy(db.prepare(`SELECT v.id,v.product_id,v.name,v.price_cents,v.recipe_id,v.available
     FROM product_variants v JOIN products p ON p.id=v.product_id WHERE p.branch_id=? AND v.active=1 ORDER BY v.id`).all(branch),row => row.product_id);
   return products.map(product => {
     const variants = grouped.get(product.id);
-    if (!variants) return withPhoto(product);
-    return { ...withPhoto(product),variants:variants.map(({ product_id,recipe_id,...row }) => withPhoto(canEdit ? { ...row,recipe_id } : row)) };
+    if (!variants) return product;
+    return { ...product,variants:variants.map(({ product_id,recipe_id,...row }) => canEdit ? { ...row,recipe_id } : row) };
   });
 }
 
@@ -67,9 +71,41 @@ function saveVariants(db,productId,branch,variants) {
 }
 
 export function publishedMenu(db) {
-  const products = db.prepare('SELECT id,name,category,description,price_cents,available,photo_key FROM products WHERE branch_id=1 AND published=1 ORDER BY category,name LIMIT 500').all();
+  const products = db.prepare('SELECT id,name,category,description,price_cents,available FROM products WHERE branch_id=1 AND published=1 ORDER BY category,name LIMIT 500').all();
   const zones = db.prepare('SELECT id,name,fee_cents FROM delivery_zones WHERE branch_id=1 AND active=1 AND fee_configured=1 ORDER BY name LIMIT 150').all();
   return { products:withVariants(db,1,products),zones };
+}
+
+function orderLineReader(db,branch,online=false) {
+  const findProduct = db.prepare(`SELECT p.id,p.name,p.recipe_id,p.price_cents,p.available,p.published, EXISTS(
+    SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.active=1
+  ) AS has_variants FROM products p WHERE p.id=? AND p.branch_id=?`);
+  const findVariant = db.prepare('SELECT id,name,price_cents,recipe_id FROM product_variants WHERE id=? AND product_id=? AND active=1 AND available=1');
+  return item => {
+    const product = findProduct.get(item.product_id,branch);
+    if (!product?.available || (online && !product.published)) throw new HttpError(409,'Un producto dejó de estar disponible. Actualiza el menú.');
+    const selected = item.variant_id ? findVariant.get(item.variant_id,product.id) : null;
+    if ((product.has_variants || item.variant_id) && !selected) {
+      throw new HttpError(409,'Selecciona una variante disponible de '+product.name+'.');
+    }
+    return {
+      product_id:product.id,variant_id:selected?.id??null,quantity:item.quantity,notes:item.notes,
+      name:selected?product.name+' · '+selected.name:product.name,
+      price_cents:selected?.price_cents??product.price_cents,
+      recipe_id:selected?.recipe_id??product.recipe_id,
+      variant_recipe_id:selected ? selected.recipe_id??product.recipe_id : null
+    };
+  };
+}
+
+function lineArguments(line) {
+  return [line.product_id,line.name,line.quantity,line.price_cents,line.notes,line.variant_id,line.variant_recipe_id,
+    line.cost_cents??null,line.recipe_snapshot??null];
+}
+
+function orderLineWriter(db) {
+  return db.prepare(`INSERT INTO order_items(order_id,product_id,name,quantity,price_cents,notes,variant_id,variant_recipe_id,cost_cents,recipe_snapshot)
+    VALUES (?,?,?,?,?,?,?,?,?,?)`);
 }
 
 export function createOrder(db, config, input, user = null) {
@@ -95,19 +131,7 @@ export function createOrder(db, config, input, user = null) {
     const table = data.table_id ? found(db.prepare('SELECT id FROM restaurant_tables WHERE id=? AND branch_id=?').get(data.table_id,branch)) : null;
     const zone = data.delivery_zone_id ? found(db.prepare('SELECT id,fee_cents FROM delivery_zones WHERE id=? AND branch_id=? AND active=1 AND fee_configured=1').get(data.delivery_zone_id,branch)) : null;
     const attendant = attendantFor(db,branch,data.attendant_id);
-    const findProduct = db.prepare(`SELECT p.*, EXISTS(
-      SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.active=1
-    ) AS has_variants FROM products p WHERE p.id=? AND p.branch_id=?`);
-    const findVariant = db.prepare('SELECT * FROM product_variants WHERE id=? AND product_id=? AND active=1 AND available=1');
-    const lines = data.items.map(item => {
-      const product = findProduct.get(item.product_id,branch);
-      if (!product?.available || (online && !product.published)) throw new HttpError(409,'Un producto dejó de estar disponible. Actualiza el menú.');
-      if (!product.has_variants && !item.variant_id) return { ...item,...product,variant_recipe_id:null };
-      const selected = item.variant_id && findVariant.get(item.variant_id,product.id);
-      if (!selected) throw new HttpError(409,'Selecciona una variante disponible de '+product.name+'.');
-      return { ...item,...product,name:product.name+' · '+selected.name,
-        price_cents:selected.price_cents ?? product.price_cents, variant_recipe_id:selected.recipe_id ?? product.recipe_id };
-    });
+    const lines = data.items.map(orderLineReader(db,branch,online));
     const total = lines.reduce((sum,item) => sum + item.quantity * item.price_cents,zone?.fee_cents ?? 0);
     if (online && total===0) throw new HttpError(422,'El pedido en línea debe tener un importe mayor a cero.');
     const saved = db.prepare(`INSERT INTO orders(branch_id,source,channel,state,table_id,contact_name,phone,address,notes,method,delivery_zone_id,fee_cents,total_cents,
@@ -116,8 +140,8 @@ export function createOrder(db, config, input, user = null) {
         zone?.fee_cents??0,total,tracking?digest(tracking):null,tracking?Date.now()+slidingDays:null,data.request_id,payloadHash,
         attendant?.id??null,attendant?.name??'');
     const orderId = saved.lastInsertRowid;
-    const insertLine = db.prepare('INSERT INTO order_items(order_id,product_id,name,quantity,price_cents,notes,variant_id,variant_recipe_id) VALUES (?,?,?,?,?,?,?,?)');
-    for (const line of lines) insertLine.run(orderId,line.id,line.name,line.quantity,line.price_cents,line.notes,line.variant_id??null,line.variant_recipe_id);
+    const insertLine = orderLineWriter(db);
+    for (const line of lines) insertLine.run(orderId,...lineArguments(line));
     db.prepare("INSERT INTO order_history(order_id,state,user_id,reason) VALUES (?,'pending',?,'')").run(orderId,user?.id??null);
     audit(db,user,'create','order',orderId,{ source:online?'web':'pos' });
     return { id:orderId,total_cents:total,state:'pending',tracking };
@@ -134,6 +158,42 @@ const transitions = {
   ready:['delivered','cancelled'], delivered:['closed'], cancelled:[], closed:[]
 };
 const kitchenTransitions = { accepted:'preparing', preparing:'ready' };
+
+function preparedLine(readRecipe,line) {
+  if (!line.recipe_id) return line;
+  const view = readRecipe(line.recipe_id);
+  const unitCost = view.direct?.toString() ?? null;
+  return {
+    ...line, cost_cents:unitCost===null?null:rounded(new D(unitCost).times(line.quantity)),
+    recipe_snapshot:JSON.stringify({
+      id:view.recipe.id,version:view.recipe.version,stock_ready:view.stockReady,unit_cost_cents:unitCost,
+      requirements:[...view.requirements].map(([ingredient,qty])=>[ingredient,qty.toString()])
+    })
+  };
+}
+
+function stockByIngredient(lines) {
+  const totals = new Map();
+  for (const line of lines) {
+    if (!line.recipe_snapshot) continue;
+    const { requirements } = JSON.parse(line.recipe_snapshot);
+    for (const [ingredient,quantity] of requirements) {
+      const amount = new D(quantity).times(line.quantity);
+      totals.set(ingredient,(totals.get(ingredient) ?? new D(0)).plus(amount));
+    }
+  }
+  return totals;
+}
+
+function applyOrderStock(db,user,orderId,previous,saved,detail) {
+  const before = stockByIngredient(previous);
+  const after = stockByIngredient(saved);
+  const count = (totals,id) => (totals.get(id) ?? new D(0)).toDecimalPlaces(9);
+  for (const ingredient of new Set([...before.keys(),...after.keys()])) {
+    const delta = count(before,ingredient).minus(count(after,ingredient)).toNumber();
+    if (delta) moveStock(db,user,ingredient,delta,'sale',detail,null,orderId);
+  }
+}
 
 function transition(db,config,user,orderId,input,mode) {
   const branch = user.branch_id;
@@ -153,22 +213,16 @@ function transition(db,config,user,orderId,input,mode) {
       const readRecipe = createCostReader(db,branch);
       const rows = db.prepare(`SELECT i.id,i.name,i.quantity,CASE WHEN i.variant_id IS NULL THEN p.recipe_id ELSE i.variant_recipe_id END AS recipe_id
         FROM order_items i JOIN products p ON p.id=i.product_id WHERE i.order_id=?`).all(orderId);
-      const stockNeeded = new Map();
+      const prepared = [];
       for (const row of rows) {
         if (!row.recipe_id) continue;
-        const view = readRecipe(row.recipe_id);
-        if (!view.stockReady) inventorySkipped.push(row.name);
-        const requirements = [...view.requirements].map(([ingredient,qty]) => [ingredient,qty.toString()]);
-        for (const [ingredient,amount] of view.requirements) {
-          stockNeeded.set(ingredient,(stockNeeded.get(ingredient) || new D(0)).plus(amount.times(row.quantity)));
-        }
+        const line = preparedLine(readRecipe,row);
+        if (!JSON.parse(line.recipe_snapshot).stock_ready) inventorySkipped.push(row.name);
+        prepared.push(line);
         db.prepare('UPDATE order_items SET cost_cents=?,recipe_snapshot=? WHERE id=?')
-          .run(view.direct?rounded(view.direct.times(row.quantity)):null,
-            JSON.stringify({ id:view.recipe.id,version:view.recipe.version,requirements,stock_ready:view.stockReady }),row.id);
+          .run(line.cost_cents,line.recipe_snapshot,row.id);
       }
-      for (const [ingredient,amount] of stockNeeded) {
-        moveStock(db,user,ingredient,amount.negated().toDecimalPlaces(9).toNumber(),'sale','Pedido '+orderId,null,orderId);
-      }
+      applyOrderStock(db,user,orderId,[],prepared,'Pedido '+orderId);
     }
     changed(db.prepare('UPDATE orders SET state=?,version=version+1 WHERE id=? AND version=?').run(input.state,orderId,input.version));
     db.prepare('INSERT INTO order_history(order_id,state,user_id,reason) VALUES (?,?,?,?)').run(orderId,input.state,user.id,input.reason);
@@ -180,6 +234,95 @@ function transition(db,config,user,orderId,input,mode) {
 }
 const transitionInput = z.object({ ...versioned, state:z.enum(Object.keys(transitions)), reason:text(300) });
 const paymentInput = z.object({ request_id:z.uuid(), method:methods, cents:cents.min(1), tip_cents:cents.default(0), reference:text(80) });
+
+function retainLine(previous,item) {
+  const line = { ...previous,quantity:item.quantity,notes:item.notes };
+  if (line.quantity!==previous.quantity && previous.recipe_snapshot && previous.cost_cents!==null) {
+    const snapshot = JSON.parse(previous.recipe_snapshot);
+    const unitCost = snapshot.unit_cost_cents ?? new D(previous.cost_cents).div(previous.quantity).toString();
+    line.recipe_snapshot = JSON.stringify({ ...snapshot,unit_cost_cents:unitCost });
+    line.cost_cents = rounded(new D(unitCost).times(line.quantity));
+  }
+  return line;
+}
+
+function orderEditLog(db) {
+  return db.prepare(`SELECT order_version AS version,editor_name,reason,changes,edited_at
+    FROM order_edits WHERE order_id=? ORDER BY order_version DESC LIMIT 10`);
+}
+
+function editLogRows(statement,orderId) {
+  return statement.all(orderId).map(row=>({ ...row,changes:JSON.parse(row.changes) }));
+}
+
+function editOrder(db,config,user,orderId,data) {
+  return transaction(db,()=>{
+    const branch = user.branch_id;
+    const order = orderFor(db,branch,orderId);
+    if (!editableOrderStates.includes(order.state)) throw new HttpError(409,'El pedido ya se entregó, cerró o canceló.');
+    if (order.version!==data.version) throw new HttpError(409,'El pedido cambió. Vuelve a abrirlo para editar la versión actual.');
+    const fields = ['contact_name','phone','address','notes'];
+    const edited = { ...order };
+    for (const key of fields) if (data[key]!==undefined) edited[key]=data[key];
+    if (order.channel==='delivery' && !edited.address) throw new HttpError(422,'Escribe la dirección de entrega.');
+    if (data.attendant_id!==undefined && data.attendant_id!==order.attendant_id) {
+      const attendant = attendantFor(db,branch,data.attendant_id);
+      edited.attendant_id = attendant?.id ?? null;
+      edited.attendant_name = attendant?.name ?? '';
+    }
+
+    const previous = db.prepare('SELECT * FROM order_items WHERE order_id=? ORDER BY id').all(orderId);
+    const byId = new Map(previous.map(line=>[line.id,line]));
+    const ids = data.items.flatMap(row=>row.line_id?[row.line_id]:[]);
+    if (new Set(ids).size!==ids.length || ids.some(id=>!byId.has(id))) throw new HttpError(422,'Una partida no pertenece al pedido.');
+    const idsToKeep = new Set(ids);
+    const readLine = orderLineReader(db,branch);
+    const hasPrepared = ['preparing','ready'].includes(order.state);
+    const readRecipe = hasPrepared ? createCostReader(db,branch) : null;
+    const changes = previous.filter(line=>!idsToKeep.has(line.id)).map(line=>'Quitó '+line.quantity+' × '+line.name);
+    const lines = data.items.map(item=>{
+      const prior = byId.get(item.line_id);
+      const sameProduct = prior && prior.product_id===item.product_id && prior.variant_id===(item.variant_id??null);
+      if (sameProduct) {
+        if (prior.quantity!==item.quantity) changes.push(prior.name+': '+prior.quantity+' → '+item.quantity);
+        if (prior.notes!==item.notes) changes.push('Cambió la nota de '+prior.name);
+        return retainLine(prior,item);
+      }
+      const line = readLine(item);
+      changes.push(prior?'Cambió '+prior.quantity+' × '+prior.name+' por '+line.quantity+' × '+line.name:
+        'Agregó '+line.quantity+' × '+line.name);
+      return { ...(hasPrepared?preparedLine(readRecipe,line):line),id:item.line_id };
+    });
+    if (fields.slice(0,3).some(key=>edited[key]!==order[key])) changes.push('Actualizó los datos del pedido.');
+    if (edited.notes!==order.notes) changes.push('Cambió las notas generales.');
+    if (edited.attendant_id!==order.attendant_id) changes.push('Cambió el mesero asignado.');
+    if (!changes.length) throw new HttpError(422,'Haz al menos un cambio en el pedido.');
+
+    const total = lines.reduce((sum,line)=>sum+line.quantity*line.price_cents,order.fee_cents);
+    if (total<paidFor(db,orderId)) throw new HttpError(409,'El importe nuevo queda por debajo de lo ya cobrado.');
+    if (hasPrepared) applyOrderStock(db,user,orderId,previous,lines,'Edición de pedido '+orderId);
+    const updateLine = db.prepare(`UPDATE order_items SET product_id=?,name=?,quantity=?,price_cents=?,notes=?,variant_id=?,variant_recipe_id=?,
+      cost_cents=?,recipe_snapshot=? WHERE id=? AND order_id=?`);
+    const insert = orderLineWriter(db);
+    const remove = db.prepare('DELETE FROM order_items WHERE id=? AND order_id=?');
+    for (const line of previous) if (!idsToKeep.has(line.id)) remove.run(line.id,orderId);
+    for (const line of lines) {
+      if (line.id) updateLine.run(...lineArguments(line),line.id,orderId);
+      else insert.run(orderId,...lineArguments(line));
+    }
+
+    const version = order.version+1;
+    changed(db.prepare(`UPDATE orders SET contact_name=?,phone=?,address=?,notes=?,attendant_id=?,attendant_name=?,total_cents=?,version=?
+      WHERE id=? AND branch_id=? AND version=?`).run(edited.contact_name,edited.phone,edited.address,edited.notes,edited.attendant_id,
+      edited.attendant_name,total,version,orderId,branch,order.version));
+    const editorName = user.name || user.email;
+    db.prepare('INSERT INTO order_edits(order_id,order_version,editor_id,editor_name,reason,changes) VALUES (?,?,?,?,?,?)')
+      .run(orderId,version,user.id,editorName,data.reason,JSON.stringify(changes));
+    if (order.state!=='pending') enqueuePointPrint(db,config,edited,{...user,name:editorName},Date.now(),{ reason:data.reason,version });
+    audit(db,user,'edit','order',orderId,{ reason:data.reason,version,total_cents:total });
+    return { id:orderId,version,total_cents:total };
+  });
+}
 
 function cashSummary(db,row) {
   const result = db.prepare(`SELECT method,COALESCE(SUM(cents),0) AS sales_cents,COALESCE(SUM(tip_cents),0) AS tips_cents
@@ -234,19 +377,22 @@ export function ordersRouter(db,config) {
   router.get('/orders/:id',orders,(req,res) => {
     const row = orderFor(db,req.user.branch_id,pathId.parse(req.params.id));
     const { tracking_hash,tracking_expires,request_hash,request_id,...output } = row;
-    const items = db.prepare(`SELECT name,quantity,price_cents,notes,json_extract(recipe_snapshot,'$.stock_ready') AS stock_ready
+    const items = db.prepare(`SELECT id,product_id,variant_id,name,quantity,price_cents,notes,json_extract(recipe_snapshot,'$.stock_ready') AS stock_ready
       FROM order_items WHERE order_id=? ORDER BY id`).all(row.id);
     const payments = db.prepare('SELECT method,cents,tip_cents,created_at FROM payments WHERE order_id=? ORDER BY id').all(row.id);
-    res.json({ ...output,items,payments,paid_cents:paidFor(db,row.id),point_print:pointPrintStatus(db,row.id) });
+    res.json({ ...output,items,payments,can_edit:editableOrderStates.includes(row.state),edits:editLogRows(orderEditLog(db),row.id),
+      paid_cents:paidFor(db,row.id),point_print:pointPrintStatus(db,row.id) });
   });
   router.post('/orders',orders,(req,res) => res.status(201).json(createOrder(db,config,req.body,req.user)));
+  router.patch('/orders/:id',orders,(req,res) => res.json(
+    editOrder(db,config,req.user,pathId.parse(req.params.id),editOrderInput.parse(req.body))));
   router.patch('/orders/:id/state',orders,(req,res) => res.json(transition(db,config,req.user,pathId.parse(req.params.id),transitionInput.parse(req.body),'pos')));
   router.patch('/orders/:id/attendant',orders,(req,res) => {
     const input = z.object({ ...versioned,attendant_id:id.nullable() }).parse(req.body);
     const user = req.user;
     transaction(db,() => {
       const order = orderFor(db,user.branch_id,pathId.parse(req.params.id));
-      if (['cancelled','closed'].includes(order.state)) throw new HttpError(409,'El pedido ya se cerró o canceló.');
+      if (order.state!=='pending') throw new HttpError(409,'Usa Editar pedido para cambiar el mesero de una comanda aceptada.');
       const attendant = attendantFor(db,user.branch_id,input.attendant_id);
       changed(db.prepare('UPDATE orders SET attendant_id=?,attendant_name=?,version=version+1 WHERE id=? AND version=?')
         .run(attendant?.id??null,attendant?.name??'',order.id,input.version));
@@ -259,7 +405,8 @@ export function ordersRouter(db,config) {
       FROM orders o LEFT JOIN restaurant_tables t ON t.id=o.table_id WHERE o.branch_id=? AND o.state IN ('accepted','preparing','ready') ORDER BY o.id LIMIT 150`).all(req.user.branch_id);
     const items = db.prepare(`SELECT name,quantity,notes,json_extract(recipe_snapshot,'$.stock_ready') AS stock_ready
       FROM order_items WHERE order_id=? ORDER BY id`);
-    res.json(rows.map(row => ({ ...row,items:items.all(row.id) })));
+    const edits = orderEditLog(db);
+    res.json(rows.map(row => ({ ...row,items:items.all(row.id),edits:editLogRows(edits,row.id) })));
   });
   router.patch('/kitchen/:id/state',kitchen,(req,res) => res.json(transition(db,config,req.user,pathId.parse(req.params.id),transitionInput.parse(req.body),'kitchen')));
   router.post('/orders/:id/payments',cash,(req,res) => {

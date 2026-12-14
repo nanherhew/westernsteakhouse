@@ -28,8 +28,7 @@ test('carga la carta una sola vez, guarda los cuatro cortes por separado y aplic
   assert.deepEqual(Object.fromEntries(steaks.map(row=>[row.name,row.price_cents])),{
     Cowboy:69900,'New York':42900,Porterhouse:59900,'Rib Eye':42900
   });
-  assert.ok(steaks.every(row=>!row.variants && row.photo_path));
-  assert.equal(new Set(steaks.map(row=>row.photo_path)).size,4);
+  assert.ok(steaks.every(row=>!row.variants && !('photo_path' in row)));
 
   const potato = byName['Papa preparada'];
   assert.deepEqual(Object.fromEntries(potato.variants.map(row=>[row.name,row.price_cents])),{
@@ -42,12 +41,12 @@ test('carga la carta una sola vez, guarda los cuatro cortes por separado y aplic
   assert.equal(byName.Tacos.description,'Descripción propia');
   assert.equal(byName.Cervezas.variants.length,5);
   assert.equal((await app.request('/api/public/menu')).body.products.length,0);
-  assert.equal((await app.request(potato.photo_path)).headers.get('Content-Type'),'image/webp');
   assert.equal((await call('/products/'+potato.id,'PATCH',{
     name:potato.name,category:potato.category,price_cents:potato.price_cents,available:true,published:true,version:potato.version
   })).status,200);
   const publicPotato = (await app.request('/api/public/menu')).body.products[0];
-  assert.equal(publicPotato.photo_path,potato.photo_path);
+  assert.equal(publicPotato.id,potato.id);
+  assert.ok(!('photo_path' in publicPotato));
 
   const wings = byName.Alitas.variants.find(row=>row.name==='20 piezas · Buffalo');
   const order = await call('/orders','POST',{

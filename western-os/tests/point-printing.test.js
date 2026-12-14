@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { processPointPrint } from '../server/point-printing.js';
-import { harness } from './harness.js';
+import { harness,ingredient,recipe } from './harness.js';
 
 const printerConfig = {
   MERCADO_PAGO_POINT_ACCESS_TOKEN:'simulated-access-token',
@@ -92,6 +92,64 @@ test('aceptar genera una comanda, y una respuesta perdida se recupera sin una se
   assert.equal((await order.detail()).body.point_print,'printed');
   assert.equal((await order.transition('preparing',2)).status,200);
   assert.equal(app.db.prepare('SELECT COUNT(*) AS total FROM point_print_jobs').get().total,1);
+});
+
+test('editar una comanda en preparación conserva el precio, ajusta existencias y reemplaza la impresión pendiente',async t=>{
+  const app=await harness(printerConfig);
+  t.after(app.close);
+  const {call}=await app.login();
+  const {body:supply}=await call('/costs/ingredients','POST',ingredient);
+  const {body:dish}=await call('/costs/recipes','POST',recipe(supply.id));
+  const product={name:'Corte de prueba',category:'Cortes',price_cents:5500,recipe_id:dish.id,available:true,published:true};
+  const {body:saved}=await call('/products','POST',product);
+  const {body:order}=await call('/orders','POST',{request_id:randomUUID(),channel:'pickup',method:'cash',
+    contact_name:'Cliente de prueba',items:[{product_id:saved.id,quantity:2}]});
+  const path='/orders/'+order.id;
+  assert.equal((await call('/inventory/'+supply.id+'/adjust','POST',{quantity:700,expected:0,reason:'Conteo inicial'})).status,204);
+  assert.equal((await call(path+'/state','PATCH',{version:1,state:'accepted'})).status,200);
+  assert.equal((await call('/kitchen/'+order.id+'/state','PATCH',{version:2,state:'preparing'})).status,200);
+  assert.equal((await call('/inventory')).body[0].stock,400);
+  assert.equal((await call('/products/'+saved.id,'PATCH',{...product,price_cents:8500,version:1})).status,200);
+  const {body:before}=await call(path);
+  const line={line_id:before.items[0].id,product_id:saved.id,quantity:3,notes:'Una porción sin sal'};
+  const change={version:before.version,reason:'Pidieron otra porción',items:[line]};
+  assert.equal((await call(path,'PATCH',{...change,reason:' '})).status,422);
+  const results=await Promise.all([call(path,'PATCH',change),call(path,'PATCH',change)]);
+  assert.deepEqual(results.map(result=>result.status).sort(),[200,409]);
+  const {body:updated}=await call(path);
+  assert.equal(updated.items[0].id,line.line_id);
+  assert.equal(updated.total_cents,16500);
+  assert.equal(updated.state,'preparing');
+  assert.equal((await call('/inventory')).body[0].stock,250);
+  assert.equal(updated.edits.length,1);
+  const {body:[kitchen]}=await call('/kitchen');
+  assert.ok(kitchen.edits[0].edited_at);
+  assert.equal(kitchen.edits[0].editor_name,'Propietario de prueba');
+  assert.equal(kitchen.edits[0].reason,'Pidieron otra porción');
+  assert.deepEqual(kitchen.edits[0].changes,['Corte de prueba: 2 → 3','Cambió la nota de Corte de prueba']);
+  assert.equal(kitchen.contact_name,undefined);
+
+  const now=Date.now();
+  const sent=[];
+  const fetchPoint=async (url,options)=>{
+    if(url.includes('/list?')) return terminalList();
+    if(url.endsWith('/actions')){
+      sent.push(JSON.parse(options.body).content);
+      return reply({id:'action-edit',status:'created'},201);
+    }
+    return reply({status:'processed'});
+  };
+  for(const delay of [0,1000,3000]) await processPointPrint(app.db,app.config.pointPrinter,{now:now+delay,fetchPoint});
+  assert.equal(sent.length,1);
+  assert.match(sent[0],/COMANDA ACTUALIZADA.*Aceptado a las .*Cambio a las .*Propietario de prueba.*Motivo: Pidieron otra porción.*3 x Corte de prueba.*Una porción sin sal/);
+  assert.equal((await call(path)).body.point_print,'printed');
+  assert.equal(app.db.prepare('SELECT state FROM point_print_jobs WHERE revision=0').get().state,'cancelled');
+
+  assert.equal((await call('/cash-sessions','POST',{opening_cents:0})).status,201);
+  assert.equal((await call(path+'/payments','POST',{request_id:randomUUID(),method:'cash',cents:16500})).status,201);
+  assert.equal((await call(path,'PATCH',{...change,version:updated.version,items:[{...line,quantity:1}]})).status,409);
+  assert.equal((await call('/inventory')).body[0].stock,250);
+  assert.equal(app.db.prepare('SELECT COUNT(*) AS count FROM point_print_jobs').get().count,2);
 });
 
 test('conserva las notas en pedidos largos y cancela una impresión que la Point todavía no recogió',async t => {

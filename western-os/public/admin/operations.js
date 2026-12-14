@@ -1,6 +1,7 @@
-import { $,badge,button,dialogForm,empty,esc,field,formMarkup,head,labelState,menuPhoto,metric,money,mxDay,numeric,panel,parsed,saleOptions,showDialog,submit,table,toCents } from './ui.js';
+import { $,badge,button,dialogForm,empty,esc,field,formMarkup,head,labelState,metric,money,mxDay,notify,numeric,panel,parsed,showDialog,submit,table,toCents } from './ui.js';
 import { listAll,units } from './costs.js';
 import { receiptDialog } from './ocr.js';
+import { orderPicker,readOrderLines } from './order-picker.js';
 
 const methods=[['cash','Efectivo'],['card','Tarjeta'],['transfer','Transferencia']];
 const channels=[['pickup','Para recoger'],['delivery','Domicilio'],['dine-in','En restaurante'],['event','Evento']];
@@ -55,8 +56,7 @@ async function menu(ctx) {
   if(!ctx.active())return;
   ctx.host.innerHTML=head('Menú público','Publica platillos y precios en el menú digital.',button('Nuevo platillo','data-add','primary','plus'))+
     panel('Catálogo',table(['Platillo','Categoría','Precio','Disponibilidad','Publicación','Acciones'],rows.map(row=>[
-      '<div class="catalog-identity">'+menuPhoto(row)+'<div>'+esc(row.name)+
-        (row.variants?.length?'<br><span class="secondary">'+esc(row.variants.map(variant=>variant.name).join(', '))+'</span>':'')+'</div></div>',
+      esc(row.name)+(row.variants?.length?'<br><span class="secondary">'+esc(row.variants.map(variant=>variant.name).join(', '))+'</span>':''),
       esc(row.category),money(row.price_cents),badge(row.available?'Disponible':'Agotado',row.available?'good':'warning'),
       badge(row.published?'Publicado':'Borrador'),action('Editar','edit',row.id)
     ]),'Todavía no hay platillos publicados'));
@@ -168,6 +168,19 @@ const nextOrder={
   ready:['delivered','Marcar entregado'],delivered:['closed','Cerrar pedido']
 };
 function patchOrder(ctx,path,row,state,reason=''){return patch(ctx.api,path+'/'+row.id+'/state',{version:row.version,state,reason});}
+const editTime=new Intl.DateTimeFormat('es-MX',{dateStyle:'short',timeStyle:'short',timeZone:'America/Mexico_City'});
+function orderEdits(edits) {
+  if (!edits?.length) return '';
+  return '<div class="order-changes"><strong>Cambios del pedido</strong>'+edits.map(edit=>
+    '<div class="order-change"><p>'+esc(editTime.format(new Date(edit.edited_at.replace(' ','T')+'Z')))+' · '+esc(edit.editor_name)+'</p>'+
+    '<p><strong>Motivo</strong> · '+esc(edit.reason)+'</p><ul>'+
+    edit.changes.map(change=>'<li>'+esc(change)+'</li>').join('')+'</ul></div>').join('')+'</div>';
+}
+function attendantChoices(staff,row={}) {
+  const choices=[['','Sin asignar'],...nameList(staff)];
+  if (row.attendant_id && !staff.some(person=>person.id===row.attendant_id)) choices.push([row.attendant_id,row.attendant_name]);
+  return choices;
+}
 async function pos(ctx) {
   const [orders,tables]=await Promise.all([ctx.api('/orders'),ctx.api('/tables')]);
   if(!ctx.active())return;
@@ -181,38 +194,42 @@ async function pos(ctx) {
     ]),'No hay pedidos todavía'));
   async function newOrder(tableId=''){
     const [products,zones,staff]=await Promise.all([ctx.api('/products'),ctx.api('/delivery-zones?available=1'),ctx.api('/staff?available=1')]);
-    const active=products.flatMap(saleOptions);
-    if(!active.length)return showDialog('Nuevo pedido',empty('No hay platillos disponibles','Activa un platillo en el catálogo para empezar.'));
+    const picker=orderPicker(products);
+    if(!picker.available)return showDialog('Nuevo pedido',empty('No hay platillos disponibles','Activa un platillo en el catálogo para empezar.'));
     const requestId=crypto.randomUUID();
-    const options=active.map(row=>[row.key,row.name+' · '+money(row.price_cents)]);
-    const choices=new Map(active.map(row=>[row.key,row]));
     const host=multiDialog('Nuevo pedido',select('channel','Canal',tableId?'dine-in':'pickup',channels)+
       select('method','Método previsto','cash',methods)+select('table_id','Mesa',tableId,[['','Ninguna'],...nameList(tables.filter(row=>!row.order_id))],false)+
-      select('attendant_id','Mesero','',[['','Sin asignar'],...nameList(staff)],false)+
+      select('attendant_id','Mesero','',attendantChoices(staff),false)+
       select('delivery_zone_id','Zona de entrega','',[['','Ninguna'],...zones.map(zone=>[zone.id,zone.name+' · '+money(zone.fee_cents)])],false)+
       field('contact_name','Cliente')+field('phone','Teléfono','',{type:'tel'})+field('address','Dirección y referencias')+note('notes','Notas'),
-      '<div class="full pos-choice">'+select('choice','Platillo',active[0].key,options)+
-        '<div data-choice-photo>'+menuPhoto(active[0])+'</div></div>'+
-      int('quantity','Cantidad',1)+field('notes','Nota de la partida'),
+      picker.render,
       (common,items)=>post(ctx.api,'/orders',{...common,request_id:requestId,table_id:Number(common.table_id)||null,
-        delivery_zone_id:Number(common.delivery_zone_id)||null,
-        attendant_id:Number(common.attendant_id)||null,
-        items:items.map(row=>{
-          const choice=choices.get(row.choice);
-          return {product_id:choice.product_id,variant_id:choice.variant_id,quantity:Number(row.quantity),notes:row.notes};
-        })}),ctx.reload);
-    host.querySelector('[data-lines]').onchange=event=>{
-      if(event.target.name!=='choice') return;
-      const photo=event.target.closest('.input-line').querySelector('[data-choice-photo]');
-      photo.innerHTML=menuPhoto(choices.get(event.target.value));
-    };
+        delivery_zone_id:Number(common.delivery_zone_id)||null,attendant_id:Number(common.attendant_id)||null,
+        items:readOrderLines(items)}),ctx.reload);
+    picker.wire(host);
+  }
+  async function edit(row){
+    const [products,staff]=await Promise.all([ctx.api('/products'),ctx.api('/staff?available=1')]);
+    const picker=orderPicker(products,row.items);
+    const host=multiDialog('Editar pedido #'+row.id,field('contact_name','Cliente',row.contact_name)+
+      field('phone','Teléfono',row.phone,{type:'tel'})+field('address','Dirección y referencias',row.address)+
+      select('attendant_id','Mesero',row.attendant_id,attendantChoices(staff,row),false)+note('notes','Notas',row.notes)+
+      field('reason','Motivo del cambio','',{type:'textarea',full:true,required:true}),
+      picker.render,(common,items)=>patch(ctx.api,'/orders/'+row.id,{...common,version:row.version,
+        attendant_id:Number(common.attendant_id)||null,items:readOrderLines(items)}),()=>{
+        notify('Cambios guardados');
+        return ctx.reload();
+      },row.items);
+    picker.wire(host);
   }
   async function detail(id){
     const row=await ctx.api('/orders/'+id);
     const step=nextOrder[row.state];
     const unpaid=row.total_cents-row.paid_cents;
-    const controls=(!['closed','cancelled'].includes(row.state)?button(row.customer_id?'Cambiar cliente vinculado':'Vincular cliente','data-link-customer','','users')+
-      button(row.attendant_id?'Cambiar mesero':'Asignar mesero','data-assign-attendant'):'')+(step&&(row.state!=='delivered'||canPay&&unpaid===0)?button(step[1],'data-progress','primary'):'')+
+    const controls=(row.can_edit?button('Editar pedido','data-edit-order'):'')+
+      (!['closed','cancelled'].includes(row.state)?button(row.customer_id?'Cambiar cliente vinculado':'Vincular cliente','data-link-customer','','users'):'')+
+      (row.state==='pending'?button(row.attendant_id?'Cambiar mesero':'Asignar mesero','data-assign-attendant'):'')+
+      (step&&(row.state!=='delivered'||canPay&&unpaid===0)?button(step[1],'data-progress','primary'):'')+
       (canPay&&unpaid>0&&!['pending','cancelled','closed'].includes(row.state)?button('Registrar pago','data-pay','','banknote'):'')+
       (['pending','accepted','preparing','ready'].includes(row.state)&&row.paid_cents===0?button('Cancelar','data-cancel','danger'):'')+
       button('Imprimir ticket','data-print','','receipt');
@@ -221,21 +238,20 @@ async function pos(ctx) {
       '<div class="result-grid">'+metric('Estado',labelState(row.state))+metric('Total',money(row.total_cents))+metric('Saldo',money(unpaid))+'</div>'+
       panel('Comanda',table(['Platillo','Cantidad','Precio','Nota'],row.items.map(item=>[
         esc(item.name),item.quantity,money(item.price_cents),esc(item.notes)+(item.stock_ready===0?'<p>'+esc(noStockMessage)+'</p>':'')
-      ])))+
+      ])))+orderEdits(row.edits)+
       (row.point_print?'<p role="status"><strong>Point</strong> · '+esc(pointPrintLabels[row.point_print])+'</p>':'')+
       (row.payments.length?panel('Pagos',table(['Método','Importe','Propina'],row.payments.map(payment=>[esc(labelState(payment.method)),money(payment.cents),money(payment.tip_cents)]))):'')+
       '<div class="tools">'+controls+
       (row.point_print==='pending'?button('Actualizar impresión','data-refresh-print'):'')+'</div>');
     const finish=()=>{$('#dialog').close();return ctx.reload();};
+    on(host,'[data-edit-order]',()=>edit(row));
     on(host,'[data-progress]',()=>patchOrder(ctx,'/orders',row,step[0]).then(finish));
     on(host,'[data-cancel]',()=>dialogForm('Cancelar pedido',named('reason','Motivo'),form=>patchOrder(ctx,'/orders',row,'cancelled',parsed(form).reason),ctx.reload,'Confirmar cancelación'));
     on(host,'[data-print]',()=>window.print());
     on(host,'[data-refresh-print]',()=>detail(id));
     on(host,'[data-assign-attendant]',async()=>{
       const staff=await ctx.api('/staff?available=1');
-      const choices=[['','Sin asignar'],...nameList(staff)];
-      if(row.attendant_id && !staff.some(person=>person.id===row.attendant_id)) choices.push([row.attendant_id,row.attendant_name]);
-      dialogForm('Mesero del pedido',select('attendant','Mesero',row.attendant_id,choices,false),form=>{
+      dialogForm('Mesero del pedido',select('attendant','Mesero',row.attendant_id,attendantChoices(staff,row),false),form=>{
         const selected=Number(form.elements.attendant.value)||null;
         if(selected!==row.attendant_id) return patch(ctx.api,'/orders/'+id+'/attendant',{version:row.version,attendant_id:selected});
       },()=>detail(id));
@@ -281,8 +297,12 @@ async function pos(ctx) {
 }
 
 async function kitchen(ctx) {
-  ctx.host.innerHTML=head('Cocina','Comandas recibidas y estado de preparación.',button('Actualizar','data-refresh','','clock'))+'<div id="kitchen-body"></div>';
+  ctx.host.innerHTML=head('Cocina','Comandas recibidas y estado de preparación.',button('Actualizar','data-refresh','','clock'))+
+    '<div role="status" class="order-changes" data-kitchen-status hidden></div><div id="kitchen-body"></div>';
   const body=$('#kitchen-body');
+  const status=ctx.host.querySelector('[data-kitchen-status]');
+  let lastEdit=new Map();
+  let view='';
   let busy=false;
   async function draw(){
     if(busy||!ctx.active())return;
@@ -290,12 +310,26 @@ async function kitchen(ctx) {
     try{
       const rows=await ctx.api('/kitchen');
       if(!ctx.active())return;
+      const nextView=JSON.stringify(rows);
+      if (nextView===view) return;
+      const updated=[];
+      const current=new Map(rows.map(row=>[row.id,row.edits?.[0]?.version]));
+      for (const [id,version] of current) {
+        if (view && version && lastEdit.get(id)!==version) updated.push('#'+id);
+      }
+      lastEdit=current;
+      view=nextView;
+      if (updated.length) {
+        status.hidden=false;
+        status.textContent='Cambios en cocina · '+updated.join(', ');
+      }
       body.innerHTML=rows.length?'<div class="kitchen-grid">'+rows.map(row=>'<article class="kitchen-card"><div class="panel-title"><div><h2>Comanda #'+row.id+
         '</h2><p>'+esc(row.table_name || labelState(row.channel))+' · '+esc(fmtTime(row.created_at))+'</p></div>'+stateBadge(row.state)+'</div>'+
         (row.attendant_name?'<p><strong>Mesero</strong> · '+esc(row.attendant_name)+'</p>':'')+
         '<ul>'+row.items.map(item=>'<li><strong>'+item.quantity+' × '+esc(item.name)+'</strong>'+
           (item.notes?'<p>'+esc(item.notes)+'</p>':'')+(item.stock_ready===0?'<p>'+esc(noStockMessage)+'</p>':'')+'</li>').join('')+'</ul>'+
-        (row.notes?'<p>'+esc(row.notes)+'</p>':'')+(row.state!=='ready'?action(nextOrder[row.state][1],'kitchen',row.id):'')+'</article>').join('')+'</div>':
+        (row.notes?'<p>'+esc(row.notes)+'</p>':'')+orderEdits(row.edits)+
+        (row.state!=='ready'?action(nextOrder[row.state][1],'kitchen',row.id):'')+'</article>').join('')+'</div>':
         empty('Cocina al día','Las comandas aparecen al aceptar un pedido desde el punto de venta.','cooking-pot');
       on(body,'[data-kitchen]',async control=>{const row=findRow(rows,control,'kitchen');await patchOrder(ctx,'/kitchen',row,nextOrder[row.state][0]);await draw();});
     } finally{busy=false;}
