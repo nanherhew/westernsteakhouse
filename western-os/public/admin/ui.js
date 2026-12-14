@@ -9,14 +9,17 @@ export const numeric = value => value===null || value===undefined ? '—' : numb
 export const percent = value => value===null || value===undefined ? '—' : numeric(value)+' %';
 export const mxDay = ()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City'}).format(new Date());
 export const toCents = value => Math.round(Number(value)*100);
+export const menuPhoto = row => row.photo_path ?
+  '<img class="menu-photo" src="'+esc(row.photo_path)+'" alt="Foto representativa de '+esc(row.photo_name??row.name)+'" loading="lazy" decoding="async">' : '';
 export function saleOptions(product) {
   if (!product.available) return [];
   if (!product.variants?.length) return [{
-    key:String(product.id), product_id:product.id, name:product.name, price_cents:product.price_cents
+    key:String(product.id), product_id:product.id, name:product.name, price_cents:product.price_cents,photo_path:product.photo_path
   }];
   return product.variants.filter(row=>row.available).map(row=>({
     key:product.id+':'+row.id, product_id:product.id, variant_id:row.id, variant_name:row.name,
-    name:product.name+' · '+row.name, price_cents:row.price_cents??product.price_cents
+    name:product.name+' · '+row.name, price_cents:row.price_cents??product.price_cents,
+    photo_path:row.photo_path??product.photo_path,photo_name:row.photo_path?product.name+' · '+row.name:product.name
   }));
 }
 export const stateText = {

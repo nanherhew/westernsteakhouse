@@ -1,4 +1,4 @@
-import { $,badge,button,dialogForm,empty,esc,field,formMarkup,head,labelState,metric,money,mxDay,numeric,panel,parsed,saleOptions,showDialog,submit,table,toCents } from './ui.js';
+import { $,badge,button,dialogForm,empty,esc,field,formMarkup,head,labelState,menuPhoto,metric,money,mxDay,numeric,panel,parsed,saleOptions,showDialog,submit,table,toCents } from './ui.js';
 import { listAll,units } from './costs.js';
 import { receiptDialog } from './ocr.js';
 
@@ -47,6 +47,7 @@ function multiDialog(title,formFields,itemFields,save,done,initial=[{}]) {
     if(!rows.length) throw new Error('Agrega al menos una partida.');
     return save(common,rows);
   },async result=>{$('#dialog').close();await done(result);});
+  return host;
 }
 
 async function menu(ctx) {
@@ -54,7 +55,8 @@ async function menu(ctx) {
   if(!ctx.active())return;
   ctx.host.innerHTML=head('Menú público','Publica platillos y precios en el menú digital.',button('Nuevo platillo','data-add','primary','plus'))+
     panel('Catálogo',table(['Platillo','Categoría','Precio','Disponibilidad','Publicación','Acciones'],rows.map(row=>[
-      esc(row.name)+(row.variants?.length?'<br><span class="secondary">'+esc(row.variants.map(variant=>variant.name).join(', '))+'</span>':''),
+      '<div class="catalog-identity">'+menuPhoto(row)+'<div>'+esc(row.name)+
+        (row.variants?.length?'<br><span class="secondary">'+esc(row.variants.map(variant=>variant.name).join(', '))+'</span>':'')+'</div></div>',
       esc(row.category),money(row.price_cents),badge(row.available?'Disponible':'Agotado',row.available?'good':'warning'),
       badge(row.published?'Publicado':'Borrador'),action('Editar','edit',row.id)
     ]),'Todavía no hay platillos publicados'));
@@ -182,20 +184,28 @@ async function pos(ctx) {
     const active=products.flatMap(saleOptions);
     if(!active.length)return showDialog('Nuevo pedido',empty('No hay platillos disponibles','Activa un platillo en el catálogo para empezar.'));
     const requestId=crypto.randomUUID();
-    multiDialog('Nuevo pedido',select('channel','Canal',tableId?'dine-in':'pickup',channels)+
+    const options=active.map(row=>[row.key,row.name+' · '+money(row.price_cents)]);
+    const choices=new Map(active.map(row=>[row.key,row]));
+    const host=multiDialog('Nuevo pedido',select('channel','Canal',tableId?'dine-in':'pickup',channels)+
       select('method','Método previsto','cash',methods)+select('table_id','Mesa',tableId,[['','Ninguna'],...nameList(tables.filter(row=>!row.order_id))],false)+
       select('attendant_id','Mesero','',[['','Sin asignar'],...nameList(staff)],false)+
       select('delivery_zone_id','Zona de entrega','',[['','Ninguna'],...zones.map(zone=>[zone.id,zone.name+' · '+money(zone.fee_cents)])],false)+
       field('contact_name','Cliente')+field('phone','Teléfono','',{type:'tel'})+field('address','Dirección y referencias')+note('notes','Notas'),
-      select('choice','Platillo',active[0].key,active.map(row=>[row.key,row.name+' · '+money(row.price_cents)]))+
+      '<div class="full pos-choice">'+select('choice','Platillo',active[0].key,options)+
+        '<div data-choice-photo>'+menuPhoto(active[0])+'</div></div>'+
       int('quantity','Cantidad',1)+field('notes','Nota de la partida'),
       (common,items)=>post(ctx.api,'/orders',{...common,request_id:requestId,table_id:Number(common.table_id)||null,
         delivery_zone_id:Number(common.delivery_zone_id)||null,
         attendant_id:Number(common.attendant_id)||null,
         items:items.map(row=>{
-          const choice=active.find(item=>item.key===row.choice);
+          const choice=choices.get(row.choice);
           return {product_id:choice.product_id,variant_id:choice.variant_id,quantity:Number(row.quantity),notes:row.notes};
         })}),ctx.reload);
+    host.querySelector('[data-lines]').onchange=event=>{
+      if(event.target.name!=='choice') return;
+      const photo=event.target.closest('.input-line').querySelector('[data-choice-photo]');
+      photo.innerHTML=menuPhoto(choices.get(event.target.value));
+    };
   }
   async function detail(id){
     const row=await ctx.api('/orders/'+id);

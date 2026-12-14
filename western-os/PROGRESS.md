@@ -67,3 +67,11 @@ Cada variante puede usar el precio y la receta del platillo o definir los suyos.
 Se precargaron 76 zonas, 72 distancias aproximadas y ocho tarifas proporcionadas por el restaurante. La tarifa y la distancia pueden editarse. Las zonas sin tarifa figuran en Configuración hasta que se les asigne un precio. [Catálogo de zonas y fuentes](docs/DELIVERY-ZONES.md)
 
 Pasaron 16 pruebas de Node.js y los recorridos de Chromium en ocho tamaños. Las pruebas abarcaron guardar costos incompletos desde el teléfono, seleccionar variantes, editar tarifas, asignar personal y revisar el texto enviado a una Point simulada. Una migración sobre registros de la versión anterior conservó el costo, la composición y la tarifa existente del caso de prueba. La actualización se probó con bases aisladas.
+
+## Carga de la carta del restaurante
+
+`npm run menu:import` carga 14 platillos o familias y 72 variantes en la sucursal principal. Es repetible y conserva los identificadores, recetas vinculadas y publicación de registros existentes. Los productos nuevos quedan disponibles en el punto de venta y se pueden publicar desde el catálogo.
+
+Porterhouse, Rib Eye, Cowboy y New York son cuatro platillos individuales. Cada uno tiene su precio y una fotografía de la carta. Las demás fotos de comida se recortaron de las láminas del restaurante. El archivo de créditos identifica la fotografía de referencia de los refrescos.
+
+Pasaron 17 pruebas de Node.js, la carga repetida en una base aislada y el recorrido móvil de Chromium con las fotos del selector. Las cinco cervezas se pueden pedir por nombre. Queda pendiente el archivo de la hoja de bebidas para aislar las botellas de la carta.

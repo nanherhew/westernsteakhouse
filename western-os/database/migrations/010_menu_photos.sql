@@ -1,0 +1,2 @@
+ALTER TABLE products ADD COLUMN photo_key TEXT NOT NULL DEFAULT '';
+ALTER TABLE product_variants ADD COLUMN photo_key TEXT NOT NULL DEFAULT '';

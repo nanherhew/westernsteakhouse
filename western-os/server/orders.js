@@ -33,13 +33,17 @@ const paidFor = (db,id) => db.prepare('SELECT COALESCE(SUM(cents),0) AS paid FRO
 const attendantFor = (db,branch,staffId) => staffId ? found(db.prepare(
   'SELECT id,name FROM staff WHERE id=? AND branch_id=? AND active=1 AND serves_orders=1').get(staffId,branch)) : null;
 
+function withPhoto({ photo_key,...row }) {
+  return /^[a-z0-9-]+$/.test(photo_key ?? '') ? { ...row,photo_path:'/menu-photos/'+photo_key+'.webp' } : row;
+}
+
 function withVariants(db,branch,products,canEdit=false) {
-  const grouped = Map.groupBy(db.prepare(`SELECT v.id,v.product_id,v.name,v.price_cents,v.recipe_id,v.available
+  const grouped = Map.groupBy(db.prepare(`SELECT v.id,v.product_id,v.name,v.price_cents,v.recipe_id,v.available,v.photo_key
     FROM product_variants v JOIN products p ON p.id=v.product_id WHERE p.branch_id=? AND v.active=1 ORDER BY v.id`).all(branch),row => row.product_id);
   return products.map(product => {
     const variants = grouped.get(product.id);
-    if (!variants) return product;
-    return { ...product,variants:variants.map(({ product_id,recipe_id,...row }) => canEdit ? { ...row,recipe_id } : row) };
+    if (!variants) return withPhoto(product);
+    return { ...withPhoto(product),variants:variants.map(({ product_id,recipe_id,...row }) => withPhoto(canEdit ? { ...row,recipe_id } : row)) };
   });
 }
 
@@ -63,7 +67,7 @@ function saveVariants(db,productId,branch,variants) {
 }
 
 export function publishedMenu(db) {
-  const products = db.prepare('SELECT id,name,category,description,price_cents,available FROM products WHERE branch_id=1 AND published=1 ORDER BY category,name LIMIT 500').all();
+  const products = db.prepare('SELECT id,name,category,description,price_cents,available,photo_key FROM products WHERE branch_id=1 AND published=1 ORDER BY category,name LIMIT 500').all();
   const zones = db.prepare('SELECT id,name,fee_cents FROM delivery_zones WHERE branch_id=1 AND active=1 AND fee_configured=1 ORDER BY name LIMIT 150').all();
   return { products:withVariants(db,1,products),zones };
 }

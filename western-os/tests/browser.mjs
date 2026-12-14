@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
 import { processPointPrint } from '../server/point-printing.js';
+import { importWesternMenu } from '../server/western-menu.js';
 import { harness } from './harness.js';
 
 const app=await harness({
@@ -176,7 +177,22 @@ try{
   await page.getByRole('spinbutton',{name:'Número de personas'}).fill('2');
   await page.getByRole('button',{name:'Enviar solicitud'}).click();
   await page.getByText('Está pendiente de confirmación.',{exact:false}).waitFor();
+  await admin.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  importWesternMenu(app.db);
+  await admin.goto(app.origin+'/admin#pos');
+  await admin.getByRole('button',{name:'Nuevo pedido'}).click();
+  await dialog.getByRole('combobox',{name:'Platillo'}).selectOption({label:'Porterhouse · $599.00'});
+  const porterhouse=dialog.getByRole('img',{name:'Foto representativa de Porterhouse'});
+  await porterhouse.waitFor();
+  await porterhouse.scrollIntoViewIfNeeded();
+  assert.ok(await porterhouse.evaluate(async img=>{ await img.decode();return img.naturalWidth>0; }));
+  await dialog.getByRole('combobox',{name:'Platillo'}).selectOption({label:'Rib Eye · $429.00'});
+  const ribeye=dialog.getByRole('img',{name:'Foto representativa de Rib Eye'});
+  await ribeye.waitFor();
+  assert.match(await ribeye.getAttribute('src'),/rib-eye\.webp$/);
   console.log('Costos incompletos, personal, tarifas, variantes, pedido público, seguimiento, impresión y reservación verificados en Chromium.');
+  console.log('Selector de platillos con fotos distintas para Porterhouse y Rib Eye verificado en teléfono.');
   assert.deepEqual(failures,[]);
 }finally{
   await browser?.close();
