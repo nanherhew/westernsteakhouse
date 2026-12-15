@@ -29,3 +29,5 @@ Para pedidos a domicilio, captura calle y número, elige la zona y añade las re
 ### Cargar la carta de Western Steak House
 
 Ejecuta `npm run menu:import` desde `western-os/` en el servidor que tiene la base operativa. La carga inserta el catálogo y actualiza por nombre los precios de las coincidencias, conservando su inventario y publicación. Los productos nuevos están disponibles para caja y meseros. Para mostrarlos en el menú de clientes, actívalos desde **Menú público**.
+
+Para aplicar la lista de precios del 15 de diciembre de 2026 al catálogo operativo, ejecuta `npm run menu:import -- --precios`. El comando incorpora las bebidas indicadas, actualiza el precio base cuando se deriva de las variantes y conserva los importes personalizados de bebidas ajenas al ajuste. Las partidas ya guardadas conservan el precio con el que se vendieron.

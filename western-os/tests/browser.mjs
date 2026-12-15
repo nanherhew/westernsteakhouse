@@ -249,7 +249,7 @@ try{
     assert.equal(await dialog.getByRole('combobox',{name:'Variante'}).count(),0);
   }
   await product.selectOption({label:'Tacos'});
-  await dialog.getByRole('combobox',{name:'Tipo de taco'}).selectOption({label:'Asada · $18.00'});
+  await dialog.getByRole('combobox',{name:'Tipo de taco'}).selectOption({label:'Asada · $19.00'});
   await product.selectOption({label:'Boneless'});
   assert.ok(await sauce.isDisabled());
   await dialog.getByRole('combobox',{name:'Gramos'}).selectOption({label:'250 g'});
@@ -258,15 +258,30 @@ try{
   assert.ok(await sauce.isDisabled());
   await dialog.getByRole('combobox',{name:'Piezas'}).selectOption({label:'20 piezas'});
   await sauce.selectOption({label:'Buffalo'});
-  await dialog.getByText('$310.00',{exact:true}).waitFor();
+  await dialog.getByText('$330.00',{exact:true}).waitFor();
+  await dialog.getByRole('checkbox',{name:'Separar platillos por cliente'}).check();
+  await dialog.getByRole('combobox',{name:'Asignar a'}).selectOption({label:'Cliente 2'});
+  await dialog.getByRole('button',{name:'Agregar cliente'}).click();
+  await dialog.getByRole('button',{name:'Agregar partida'}).click();
+  await product.nth(1).selectOption({label:'Rib Eye'});
+  await dialog.getByRole('combobox',{name:'Asignar a'}).nth(1).selectOption({label:'Cliente 3'});
+  await dialog.getByRole('button',{name:'Agregar partida'}).click();
+  await product.nth(2).selectOption({label:'Tacos'});
+  await dialog.getByRole('combobox',{name:'Tipo de taco'}).selectOption({label:'Asada · $19.00'});
+  await dialog.getByRole('combobox',{name:'Asignar a'}).nth(2).selectOption({label:'Cliente 1'});
   assert.equal(await dialog.getByRole('img').count(),0);
   assert.ok(await dialog.evaluate(element=>element.scrollWidth<=element.clientWidth+1),'Selector desborda en teléfono');
   await dialog.getByRole('button',{name:'Guardar'}).click();
   await dialog.waitFor({state:'hidden'});
   await admin.locator('tr').filter({hasText:'#2'}).getByRole('button',{name:'Abrir',exact:true}).click();
   await dialog.getByText('Alitas · 20 piezas · Buffalo',{exact:true}).waitFor();
+  for(const [diner,dish] of [['Cliente 1','Tacos · Asada'],['Cliente 2','Alitas · 20 piezas · Buffalo'],['Cliente 3','Rib Eye']]){
+    await dialog.locator('.diner-group').filter({has:admin.getByRole('heading',{name:diner,exact:true})}).getByText(dish,{exact:true}).waitFor();
+  }
+  await dialog.getByRole('button',{name:'Editar pedido'}).click();
+  assert.deepEqual(await dialog.getByRole('combobox',{name:'Asignar a'}).evaluateAll(elements=>elements.map(select=>select.value)),['2','3','1']);
   console.log('Costos incompletos, personal, tarifas, variantes, pedido público, seguimiento, impresión y reservación verificados en Chromium.');
-  console.log('Edición de comandas, aviso de Cocina, reimpresión y opciones de platillos verificadas en teléfono.');
+  console.log('Edición de comandas, aviso de Cocina, reimpresión y asignación de platillos a tres clientes verificadas en teléfono.');
   assert.deepEqual(failures,[]);
 }finally{
   await browser?.close();

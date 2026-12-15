@@ -70,7 +70,7 @@ Pasaron 16 pruebas de Node.js y los recorridos de Chromium en ocho tamaños. Las
 
 ## Carga de la carta del restaurante
 
-`npm run menu:import` carga 14 platillos o familias y 72 variantes en la sucursal principal. Es repetible y conserva los identificadores, recetas vinculadas y publicación de registros existentes. Los productos nuevos quedan disponibles en el punto de venta y se pueden publicar desde el catálogo.
+`npm run menu:import` carga 14 platillos o familias y 79 variantes en la sucursal principal. Es repetible y conserva los identificadores, recetas vinculadas y publicación de registros existentes. Los productos nuevos quedan disponibles en el punto de venta y se pueden publicar desde el catálogo.
 
 Porterhouse, Rib Eye, Cowboy y New York son cuatro platillos individuales con su propio precio. Las cinco cervezas se pueden pedir por nombre.
 
@@ -89,3 +89,11 @@ Pasaron 18 pruebas de Node.js y los recorridos de Chromium en ocho tamaños, inc
 Los pedidos a domicilio guardan calle y número, referencias y un enlace opcional de Google Maps. El ticket incluye colonia, código postal cuando figura en la zona y un QR que abre el pin compartido o busca la dirección capturada. Los datos de contacto y la ubicación se leen al enviar la última parte.
 
 Pasaron 19 pruebas de Node.js y el recorrido de Chromium en ocho resoluciones. Se verificaron la reimpresión manual, el QR, la cola sin duplicados y la migración con un pedido anterior. La verificación de impresión usó una Point simulada.
+
+## Precios de diciembre de 2026 y comandas por cliente
+
+`npm run menu:import -- --precios` aplica los importes reportados el 15 de diciembre de 2026. Las alitas y boneless conservan sus opciones de salsa con el precio de cada presentación. La carga reconoce nombres previos de bebidas y conserva los importes guardados en pedidos anteriores.
+
+**Separar platillos por cliente** permite asignar partidas a clientes numerados o registrarlas para compartir. El detalle del pedido, Cocina y la Point muestran los grupos con un solo folio. Los cambios de asignación quedan en el historial.
+
+Pasaron 21 pruebas de Node.js y los recorridos de Chromium en ocho resoluciones. Se comprobó la captura móvil de tres clientes, la edición, la cola de impresión simulada y la repetición del comando de precios en una base aislada.

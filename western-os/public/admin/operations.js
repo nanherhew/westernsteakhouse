@@ -3,6 +3,7 @@ import { listAll,units } from './costs.js';
 import { receiptDialog } from './ocr.js';
 import { orderPicker,readOrderLines } from './order-picker.js';
 import { deliveryMapUrl } from '../order-location.js';
+import { dinerLabel,groupOrderItems } from '../order-diners.js';
 
 const methods=[['cash','Efectivo'],['card','Tarjeta'],['transfer','Transferencia']];
 const channels=[['pickup','Para recoger'],['delivery','Domicilio'],['dine-in','En restaurante'],['event','Evento']];
@@ -186,6 +187,11 @@ function deliveryLocationFields(row={}) {
   return field('delivery_reference','Referencias de entrega',row.delivery_reference,{full:true,placeholder:'Entre calles, portón o número interior'})+
     field('delivery_map_url','Enlace de Google Maps (opcional)',row.delivery_map_url,{type:'url',full:true});
 }
+function orderGroups(items,render) {
+  if (!items.some(item=>item.diner_number!=null)) return render(items);
+  return groupOrderItems(items).map(([number,group])=>
+    '<section class="diner-group"><h3>'+esc(dinerLabel(number))+'</h3>'+render(group)+'</section>').join('');
+}
 async function pos(ctx) {
   const [orders,tables]=await Promise.all([ctx.api('/orders'),ctx.api('/tables')]);
   if(!ctx.active())return;
@@ -208,7 +214,7 @@ async function pos(ctx) {
       select('delivery_zone_id','Zona de entrega','',[['','Ninguna'],...zones.map(zone=>[zone.id,zone.name+' · '+money(zone.fee_cents)])],false)+
       field('contact_name','Cliente')+field('phone','Teléfono','',{type:'tel'})+
       field('address','Calle y número','',{full:true})+'<div class="full" data-delivery-location hidden>'+deliveryLocationFields()+'</div>'+
-      note('notes','Notas'),
+      note('notes','Notas')+picker.dinerControls(),
       picker.render,
       (common,items)=>post(ctx.api,'/orders',{...common,request_id:requestId,table_id:Number(common.table_id)||null,
         delivery_zone_id:Number(common.delivery_zone_id)||null,attendant_id:Number(common.attendant_id)||null,
@@ -234,7 +240,7 @@ async function pos(ctx) {
       field('phone','Teléfono',row.phone,{type:'tel'})+field('address','Calle y número',row.address,{full:true,required:row.channel==='delivery'})+
       (row.channel==='delivery'?deliveryLocationFields(row):'')+
       select('attendant_id','Mesero',row.attendant_id,attendantChoices(staff,row),false)+note('notes','Notas',row.notes)+
-      field('reason','Motivo del cambio','',{type:'textarea',full:true,required:true}),
+      field('reason','Motivo del cambio','',{type:'textarea',full:true,required:true})+picker.dinerControls(),
       picker.render,(common,items)=>patch(ctx.api,'/orders/'+row.id,{...common,version:row.version,
         attendant_id:Number(common.attendant_id)||null,items:readOrderLines(items)}),()=>{
         notify('Cambios guardados');
@@ -262,9 +268,9 @@ async function pos(ctx) {
       '<p>'+esc(row.notes)+'</p>'+
       (row.attendant_name?'<p><strong>Mesero</strong> · '+esc(row.attendant_name)+'</p>':'')+
       '<div class="result-grid">'+metric('Estado',labelState(row.state))+metric('Total',money(row.total_cents))+metric('Saldo',money(unpaid))+'</div>'+
-      panel('Comanda',table(['Platillo','Cantidad','Precio','Nota'],row.items.map(item=>[
+      panel('Comanda',orderGroups(row.items,items=>table(['Platillo','Cantidad','Precio','Nota'],items.map(item=>[
         esc(item.name),item.quantity,money(item.price_cents),esc(item.notes)+(item.stock_ready===0?'<p>'+esc(noStockMessage)+'</p>':'')
-      ])))+orderEdits(row.edits)+
+      ]))))+orderEdits(row.edits)+
       (row.point_print?'<p role="status"><strong>Point</strong> · '+esc(pointPrintLabels[row.point_print])+'</p>':'')+
       (row.payments.length?panel('Pagos',table(['Método','Importe','Propina'],row.payments.map(payment=>[esc(labelState(payment.method)),money(payment.cents),money(payment.tip_cents)]))):'')+
       '<div class="tools">'+controls+
@@ -357,8 +363,8 @@ async function kitchen(ctx) {
       body.innerHTML=rows.length?'<div class="kitchen-grid">'+rows.map(row=>'<article class="kitchen-card"><div class="panel-title"><div><h2>Comanda #'+row.id+
         '</h2><p>'+esc(row.table_name || labelState(row.channel))+' · '+esc(fmtTime(row.created_at))+'</p></div>'+stateBadge(row.state)+'</div>'+
         (row.attendant_name?'<p><strong>Mesero</strong> · '+esc(row.attendant_name)+'</p>':'')+
-        '<ul>'+row.items.map(item=>'<li><strong>'+item.quantity+' × '+esc(item.name)+'</strong>'+
-          (item.notes?'<p>'+esc(item.notes)+'</p>':'')+(item.stock_ready===0?'<p>'+esc(noStockMessage)+'</p>':'')+'</li>').join('')+'</ul>'+
+        orderGroups(row.items,items=>'<ul>'+items.map(item=>'<li><strong>'+item.quantity+' × '+esc(item.name)+'</strong>'+
+          (item.notes?'<p>'+esc(item.notes)+'</p>':'')+(item.stock_ready===0?'<p>'+esc(noStockMessage)+'</p>':'')+'</li>').join('')+'</ul>')+
         (row.notes?'<p>'+esc(row.notes)+'</p>':'')+orderEdits(row.edits)+
         (row.state!=='ready'?action(nextOrder[row.state][1],'kitchen',row.id):'')+'</article>').join('')+'</div>':
         empty('Cocina al día','Las comandas aparecen al aceptar un pedido desde el punto de venta.','cooking-pot');

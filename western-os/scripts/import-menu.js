@@ -8,7 +8,7 @@ if (existsSync('.env')) loadEnvFile();
 const db = openDatabase(configFromEnv().databasePath);
 try {
   migrate(db);
-  const result = importWesternMenu(db);
+  const result = importWesternMenu(db,{ pricesOnly:process.argv.includes('--precios') });
   console.log(`Carta Western cargada. Platillos nuevos: ${result.added}. Actualizados: ${result.updated}. Opciones nuevas: ${result.variantsAdded}. Actualizadas: ${result.variantsUpdated}.`);
 } finally {
   db.close();

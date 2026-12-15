@@ -209,12 +209,41 @@ test('Imprimir ticket reenvía la comanda a la Point sin duplicar una solicitud'
   assert.equal(app.db.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='reprint'").get().count,1);
 });
 
+test('los clientes de un mismo folio se conservan al editar y se distinguen en Cocina y en la Point',async t=>{
+  const app=await harness(printerConfig);
+  t.after(app.close);
+  const {call}=await app.login();
+  const order=await orderFixture(app);
+  const lines=[{product_id:order.productId,quantity:1,diner_number:2,notes:'Sin cebolla'},
+    {product_id:order.productId,quantity:2,diner_number:1,notes:'Con salsa'},
+    {product_id:order.productId,quantity:1,notes:'Al centro'}];
+  const created=await order.anotherOrder(lines);
+  assert.equal(created.status,201);
+  assert.equal((await order.anotherOrder([{...lines[0],diner_number:51}])).status,422);
+  const path='/orders/'+created.body.id;
+  assert.equal((await call(path+'/state','PATCH',{version:1,state:'accepted'})).status,200);
+  const {body:detail}=await call(path);
+  assert.deepEqual(detail.items.map(item=>item.diner_number),[2,1,null]);
+  assert.equal(detail.total_cents,10400);
+  const items=detail.items.map(({id,product_id,quantity,notes})=>({line_id:id,product_id,quantity,notes}));
+  items[0].diner_number=3;
+  const edit=await call(path,'PATCH',{version:detail.version,reason:'La partida va al cliente 3',items});
+  assert.equal(edit.status,200);
+  assert.equal(edit.body.total_cents,detail.total_cents);
+  const {body:kitchen}=await call('/kitchen');
+  const row=kitchen.find(item=>item.id===created.body.id);
+  assert.deepEqual(row.items.map(item=>item.diner_number),[3,1,null]);
+  assert.match(row.edits[0].changes[0],/Cliente 2.*Cliente 3/);
+  const job=app.db.prepare('SELECT content FROM point_print_jobs WHERE order_id=? ORDER BY part DESC LIMIT 1').get(row.id);
+  assert.match(job.content,/CLIENTE 1.*Con salsa.*CLIENTE 3.*Sin cebolla.*PARA COMPARTIR.*Al centro/);
+});
+
 test('conserva las notas en pedidos largos y cancela una impresión que la Point todavía no recogió',async t => {
   const app = await harness(printerConfig);
   t.after(app.close);
   const order = await orderFixture(app);
   const lines = Array.from({ length:50 },(_,index) => ({
-    product_id:order.productId,quantity:1,notes:`Nota especial ${index+1} · `+'a'.repeat(170)
+    product_id:order.productId,quantity:1,diner_number:index<40?2:3,notes:`Nota especial ${index+1} · `+'a'.repeat(170)
   }));
   const large = await order.anotherOrder(lines);
   assert.equal(large.status,201);
@@ -229,6 +258,10 @@ test('conserva las notas en pedidos largos y cancela una impresión que la Point
   }
   const allText = parts.map(part => part.content).join('');
   for (let line=1;line<=50;line++) assert.ok(allText.includes(`Nota especial ${line} ·`));
+  for (const {content} of parts) {
+    if (/Nota especial (?:[1-9]|[1-3]\d|40) ·/.test(content)) assert.ok(content.includes('{b}CLIENTE 2{/b}'));
+    if (/Nota especial (?:4[1-9]|50) ·/.test(content)) assert.ok(content.includes('{b}CLIENTE 3{/b}'));
+  }
 
   let sent = 0;
   let cancelled = 0;

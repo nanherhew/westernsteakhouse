@@ -56,6 +56,12 @@ dialog{padding:0;border:1px solid var(--line);border-radius:12px;background:var(
 .receipt-canvas{display:block;max-width:100%;max-height:280px;object-fit:contain;margin:auto;border:1px solid var(--line);border-radius:6px}
 @media(min-width:791px){.menu-trigger{display:inline-flex;flex:none}.topbar{justify-content:flex-start}.top-actions{margin-left:auto}.sidebar-compact{--side:69px}.sidebar-compact .sidebar{padding-inline:9px}.sidebar-compact .admin-brand{justify-content:center;padding-inline:0}.sidebar-compact .admin-brand span,.sidebar-compact .branch,.sidebar-compact .nav-heading,.sidebar-compact .sidebar-footer{display:none}.sidebar-compact .nav-link{justify-content:center}.sidebar-compact .nav-link span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.sidebar-compact .nav-group{margin-top:9px}}
 .order-choices:empty{display:none}
+.diner-choice:empty,.diner-controls [hidden]{display:none}
+.diner-controls{border:1px solid var(--line);border-radius:8px;padding:10px}
+.diner-controls .tools{justify-content:flex-start;align-items:center;margin-top:8px}
+.diner-group{margin-block:10px}
+.diner-group h3{font-size:.9rem;margin:0 0 6px;border-inline-start:3px solid var(--brand);padding-inline-start:7px}
+.diner-group ul{margin-block:6px 10px}
 .order-portion{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .order-line-price{margin:0;grid-column:1/-1}
 .order-changes{border-inline-start:3px solid var(--brand);border-radius:6px;background:var(--bg);padding:9px 12px;margin-block:10px;overflow-wrap:anywhere}

@@ -8,6 +8,7 @@ import { accrueLoyalty } from './customers.js';
 import { moveStock } from './supply.js';
 import { enqueuePointPrint, hasPointPrinter, pointPrintStatus } from './point-printing.js';
 import { isGoogleMapsLink } from '../public/order-location.js';
+import { dinerLabel, maxDiners } from '../public/order-diners.js';
 
 const methods = z.enum(['cash','card','transfer']);
 const variant = z.object({ id:id.optional(), name:label(80), price_cents:cents.nullable().default(null),
@@ -17,7 +18,8 @@ const product = z.object({ name:label(), category:label(70), description:text(50
   variants:z.array(variant).max(50).optional() });
 const optionalId = id.nullish().transform(value => value ?? undefined);
 const orderLine = z.object({
-  product_id:id, quantity:z.number().int().min(1).max(100), notes:text(200), variant_id:optionalId
+  product_id:id, quantity:z.number().int().min(1).max(100), notes:text(200), variant_id:optionalId,
+  diner_number:z.number().int().min(1).max(maxDiners).nullish()
 });
 const deliveryDetails = {
   delivery_reference:z.string().trim().max(200).optional(),
@@ -98,7 +100,7 @@ function orderLineReader(db,branch,online=false) {
       throw new HttpError(409,'Selecciona una variante disponible de '+product.name+'.');
     }
     return {
-      product_id:product.id,variant_id:selected?.id??null,quantity:item.quantity,notes:item.notes,
+      product_id:product.id,variant_id:selected?.id??null,quantity:item.quantity,notes:item.notes,diner_number:item.diner_number??null,
       name:selected?product.name+' · '+selected.name:product.name,
       price_cents:selected?.price_cents??product.price_cents,
       recipe_id:selected?.recipe_id??product.recipe_id,
@@ -109,12 +111,12 @@ function orderLineReader(db,branch,online=false) {
 
 function lineArguments(line) {
   return [line.product_id,line.name,line.quantity,line.price_cents,line.notes,line.variant_id,line.variant_recipe_id,
-    line.cost_cents??null,line.recipe_snapshot??null];
+    line.cost_cents??null,line.recipe_snapshot??null,line.diner_number??null];
 }
 
 function orderLineWriter(db) {
-  return db.prepare(`INSERT INTO order_items(order_id,product_id,name,quantity,price_cents,notes,variant_id,variant_recipe_id,cost_cents,recipe_snapshot)
-    VALUES (?,?,?,?,?,?,?,?,?,?)`);
+  return db.prepare(`INSERT INTO order_items(order_id,product_id,name,quantity,price_cents,notes,variant_id,variant_recipe_id,cost_cents,recipe_snapshot,diner_number)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
 }
 
 export function createOrder(db, config, input, user = null) {
@@ -246,7 +248,7 @@ const transitionInput = z.object({ ...versioned, state:z.enum(Object.keys(transi
 const paymentInput = z.object({ request_id:z.uuid(), method:methods, cents:cents.min(1), tip_cents:cents.default(0), reference:text(80) });
 
 function retainLine(previous,item) {
-  const line = { ...previous,quantity:item.quantity,notes:item.notes };
+  const line = { ...previous,quantity:item.quantity,notes:item.notes,diner_number:item.diner_number };
   if (line.quantity!==previous.quantity && previous.recipe_snapshot && previous.cost_cents!==null) {
     const snapshot = JSON.parse(previous.recipe_snapshot);
     const unitCost = snapshot.unit_cost_cents ?? new D(previous.cost_cents).div(previous.quantity).toString();
@@ -289,18 +291,21 @@ function editOrder(db,config,user,orderId,data) {
     const readLine = orderLineReader(db,branch);
     const hasPrepared = ['preparing','ready'].includes(order.state);
     const readRecipe = hasPrepared ? createCostReader(db,branch) : null;
-    const changes = previous.filter(line=>!idsToKeep.has(line.id)).map(line=>'Quitó '+line.quantity+' × '+line.name);
+    const describeLine = line => line.quantity+' × '+line.name+(line.diner_number?' ('+dinerLabel(line.diner_number)+')':'');
+    const changes = previous.filter(line=>!idsToKeep.has(line.id)).map(line=>'Quitó '+describeLine(line));
     const lines = data.items.map(item=>{
       const prior = byId.get(item.line_id);
+      const diner = item.diner_number===undefined ? prior?.diner_number??null : item.diner_number;
+      const selection = { ...item,diner_number:diner };
       const sameProduct = prior && prior.product_id===item.product_id && prior.variant_id===(item.variant_id??null);
       if (sameProduct) {
         if (prior.quantity!==item.quantity) changes.push(prior.name+': '+prior.quantity+' → '+item.quantity);
         if (prior.notes!==item.notes) changes.push('Cambió la nota de '+prior.name);
-        return retainLine(prior,item);
+        if (prior.diner_number!==diner) changes.push('Reasignó '+describeLine(prior)+' a '+dinerLabel(diner));
+        return retainLine(prior,selection);
       }
-      const line = readLine(item);
-      changes.push(prior?'Cambió '+prior.quantity+' × '+prior.name+' por '+line.quantity+' × '+line.name:
-        'Agregó '+line.quantity+' × '+line.name);
+      const line = readLine(selection);
+      changes.push(prior?'Cambió '+describeLine(prior)+' por '+describeLine(line):'Agregó '+describeLine(line));
       return { ...(hasPrepared?preparedLine(readRecipe,line):line),id:item.line_id };
     });
     if (deliveryFields.some(key=>edited[key]!==order[key])) changes.push('Actualizó los datos del pedido.');
@@ -312,7 +317,7 @@ function editOrder(db,config,user,orderId,data) {
     if (total<paidFor(db,orderId)) throw new HttpError(409,'El importe nuevo queda por debajo de lo ya cobrado.');
     if (hasPrepared) applyOrderStock(db,user,orderId,previous,lines,'Edición de pedido '+orderId);
     const updateLine = db.prepare(`UPDATE order_items SET product_id=?,name=?,quantity=?,price_cents=?,notes=?,variant_id=?,variant_recipe_id=?,
-      cost_cents=?,recipe_snapshot=? WHERE id=? AND order_id=?`);
+      cost_cents=?,recipe_snapshot=?,diner_number=? WHERE id=? AND order_id=?`);
     const insert = orderLineWriter(db);
     const remove = db.prepare('DELETE FROM order_items WHERE id=? AND order_id=?');
     for (const line of previous) if (!idsToKeep.has(line.id)) remove.run(line.id,orderId);
@@ -388,7 +393,7 @@ export function ordersRouter(db,config) {
   router.get('/orders/:id',orders,(req,res) => {
     const row = orderFor(db,req.user.branch_id,pathId.parse(req.params.id));
     const { tracking_hash,tracking_expires,request_hash,request_id,...output } = row;
-    const items = db.prepare(`SELECT id,product_id,variant_id,name,quantity,price_cents,notes,json_extract(recipe_snapshot,'$.stock_ready') AS stock_ready
+    const items = db.prepare(`SELECT id,product_id,variant_id,name,quantity,price_cents,notes,diner_number,json_extract(recipe_snapshot,'$.stock_ready') AS stock_ready
       FROM order_items WHERE order_id=? ORDER BY id`).all(row.id);
     const payments = db.prepare('SELECT method,cents,tip_cents,created_at FROM payments WHERE order_id=? ORDER BY id').all(row.id);
     res.json({ ...output,items,payments,can_edit:editableOrderStates.includes(row.state),edits:editLogRows(orderEditLog(db),row.id),
@@ -434,7 +439,7 @@ export function ordersRouter(db,config) {
   router.get('/kitchen',kitchen,(req,res) => {
     const rows = db.prepare(`SELECT o.id,o.channel,o.state,o.notes,o.version,o.created_at,o.attendant_name,t.name AS table_name
       FROM orders o LEFT JOIN restaurant_tables t ON t.id=o.table_id WHERE o.branch_id=? AND o.state IN ('accepted','preparing','ready') ORDER BY o.id LIMIT 150`).all(req.user.branch_id);
-    const items = db.prepare(`SELECT name,quantity,notes,json_extract(recipe_snapshot,'$.stock_ready') AS stock_ready
+    const items = db.prepare(`SELECT name,quantity,notes,diner_number,json_extract(recipe_snapshot,'$.stock_ready') AS stock_ready
       FROM order_items WHERE order_id=? ORDER BY id`);
     const edits = orderEditLog(db);
     res.json(rows.map(row => ({ ...row,items:items.all(row.id),edits:editLogRows(edits,row.id) })));

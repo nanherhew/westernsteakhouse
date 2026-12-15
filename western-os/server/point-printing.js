@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { deliveryMapUrl } from '../public/order-location.js';
+import { dinerLabel, groupOrderItems } from '../public/order-diners.js';
 
 const api = 'https://api.mercadopago.com/terminals/v1';
 const channels = { pickup:'Para recoger', delivery:'Domicilio', 'dine-in':'En restaurante', event:'Evento' };
@@ -59,21 +60,28 @@ function ticketParts(db,order,zone,{ updated,reprint }) {
     edit ? 'Motivo: ' + printable(edit.reason) : '',
     attendant && attendant!==acceptedBy ? 'Mesero: ' + attendant : ''
   ].filter(Boolean).join(lineBreak) + lineBreak;
-  const textBlocks = db.prepare('SELECT name,quantity,notes FROM order_items WHERE order_id=? ORDER BY id').all(order.id)
-    .map(item => '{b}' + item.quantity + ' x ' + printable(item.name) + '{/b}' + lineBreak +
-      (item.notes ? '  Nota: ' + printable(item.notes) + lineBreak : ''));
+  const items = db.prepare('SELECT name,quantity,notes,diner_number FROM order_items WHERE order_id=? ORDER BY id').all(order.id);
+  const separated = items.some(item=>item.diner_number!==null);
 
   const parts = [];
   let body = '';
   // Leave room for the part label in long orders.
   const itemsHeading = section('PLATILLOS');
   const bodyLimit = 4096 - header.length - itemsHeading.length - 32;
-  for (const block of textBlocks) {
-    if (body && body.length + block.length > bodyLimit) {
-      parts.push(body);
-      body = '';
+  for (const [number,group] of groupOrderItems(items)) {
+    const heading = separated ? '{b}'+dinerLabel(number).toUpperCase()+'{/b}'+lineBreak : '';
+    let prefix = heading;
+    for (const item of group) {
+      const block = '{b}' + item.quantity + ' x ' + printable(item.name) + '{/b}' + lineBreak +
+        (item.notes ? '  Nota: ' + printable(item.notes) + lineBreak : '');
+      if (body && body.length + prefix.length + block.length > bodyLimit) {
+        parts.push(body);
+        body = '';
+        prefix = heading;
+      }
+      body += prefix + block;
+      prefix = '';
     }
-    body += block;
   }
   const contact = contactLines(order);
   if (body.length + contact.length > bodyLimit) {
