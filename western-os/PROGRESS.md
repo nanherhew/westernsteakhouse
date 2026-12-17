@@ -97,3 +97,11 @@ Pasaron 19 pruebas de Node.js y el recorrido de Chromium en ocho resoluciones. S
 **Separar platillos por cliente** permite asignar partidas a clientes numerados o registrarlas para compartir. El detalle del pedido, Cocina y la Point muestran los grupos con un solo folio. Los cambios de asignación quedan en el historial.
 
 Pasaron 21 pruebas de Node.js y los recorridos de Chromium en ocho resoluciones. Se comprobó la captura móvil de tres clientes, la edición, la cola de impresión simulada y la repetición del comando de precios en una base aislada.
+
+## Alitas y boneless por importe y con varias salsas
+
+En el Punto de venta, **Forma de pedir** ofrece una presentación del menú o un importe en pesos. Cuando ya se acordó cuánto preparar, se pueden anotar piezas para Alitas o gramos para Boneless. La comanda conserva las salsas elegidas y muestra el importe cuando la partida se capturó por precio.
+
+El inventario se registra manualmente para las partidas por importe y para las mezclas de salsas con recetas distintas. Una presentación con varias salsas que usan la misma receta consume una sola preparación por unidad.
+
+Pasaron 22 pruebas de Node.js y la revisión en Chromium de ocho resoluciones. Se verificaron la captura de $500 de boneless, la selección y edición de varias salsas, el cálculo del saldo, el inventario y el texto que recibe la cola de la Point.

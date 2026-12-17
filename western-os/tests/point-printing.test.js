@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { processPointPrint } from '../server/point-printing.js';
+import { importWesternMenu } from '../server/western-menu.js';
 import { harness,ingredient,recipe } from './harness.js';
 
 const printerConfig = {
@@ -236,6 +237,53 @@ test('los clientes de un mismo folio se conservan al editar y se distinguen en C
   assert.match(row.edits[0].changes[0],/Cliente 2.*Cliente 3/);
   const job=app.db.prepare('SELECT content FROM point_print_jobs WHERE order_id=? ORDER BY part DESC LIMIT 1').get(row.id);
   assert.match(job.content,/CLIENTE 1.*Con salsa.*CLIENTE 3.*Sin cebolla.*PARA COMPARTIR.*Al centro/);
+});
+
+test('captura boneless por importe y varias salsas sin recalcular la cantidad de cocina',async t=>{
+  const app=await harness(printerConfig);
+  t.after(app.close);
+  const {call}=await app.login();
+  importWesternMenu(app.db);
+  const {body:meat}=await call('/costs/ingredients','POST',ingredient);
+  const {body:prepared}=await call('/costs/recipes','POST',recipe(meat.id));
+  const adjusted=await call('/inventory/'+meat.id+'/adjust','POST',{quantity:1000,expected:0,reason:'Conteo inicial'});
+  assert.equal(adjusted.status,204);
+  const {body:products}=await call('/products');
+  const boneless=products.find(product=>product.name==='Boneless');
+  app.db.prepare('UPDATE products SET recipe_id=?,published=1 WHERE id=?').run(prepared.id,boneless.id);
+  const sauces=(portion,names)=>names.map(name=>boneless.variants.find(row=>row.name===portion+' · '+name).id);
+  const standard={product_id:boneless.id,quantity:2,wing_options:{sauce_variant_ids:sauces('250 g',['BBQ','Buffalo'])}};
+  const custom={product_id:boneless.id,quantity:1,notes:'Salsas aparte',wing_options:{
+    sauce_variant_ids:sauces('250 g',['BBQ','Mango habanero']),amount_cents:50000,serving_quantity:1200}};
+  const payload={request_id:randomUUID(),channel:'pickup',method:'cash',contact_name:'Persona de prueba',phone:'9931112222',items:[standard,custom]};
+  assert.equal((await app.request('/api/public/orders',{method:'POST',data:payload})).status,422);
+  const mismatched={...standard,wing_options:{sauce_variant_ids:[...sauces('250 g',['BBQ']),...sauces('500 g',['Buffalo'])]}};
+  assert.equal((await call('/orders','POST',{...payload,items:[mismatched]})).status,422);
+  assert.equal((await call('/orders','POST',{...payload,items:[{...custom,quantity:2}]})).status,422);
+  const created=await call('/orders','POST',payload);
+  assert.equal(created.status,201,JSON.stringify(created.body));
+  assert.equal(created.body.total_cents,78000);
+  assert.equal((await call('/orders','POST',payload)).body.id,created.body.id);
+  const path='/orders/'+created.body.id;
+  assert.equal((await call(path+'/state','PATCH',{version:1,state:'accepted'})).status,200);
+  const ticket=app.db.prepare('SELECT content FROM point_print_jobs WHERE order_id=?').get(created.body.id);
+  assert.match(ticket.content,/Boneless · 250 g · BBQ \+ Buffalo.*Boneless · \$500\.00 · 1200 g · BBQ \+ Mango habanero.*Salsas aparte/);
+  assert.equal((await call(path+'/state','PATCH',{version:2,state:'preparing'})).status,200);
+  const {body:inventory}=await call('/inventory');
+  assert.equal(inventory[0].stock,700);
+  const {body:detail}=await call(path);
+  assert.deepEqual(detail.items.map(item=>item.stock_ready),[1,0]);
+  const {body:[kitchen]}=await call('/kitchen');
+  assert.equal(kitchen.items[1].manual_stock,1);
+  const changed={...custom,wing_options:{...custom.wing_options,amount_cents:52500,serving_quantity:1250}};
+  const updated=await call(path,'PATCH',{version:3,reason:'Ajuste del importe',items:[
+    {...standard,line_id:detail.items[0].id,variant_id:detail.items[0].variant_id},{...changed,line_id:detail.items[1].id}
+  ]});
+  assert.equal(updated.status,200,JSON.stringify(updated.body));
+  assert.equal(updated.body.total_cents,80500);
+  assert.equal((await call('/inventory')).body[0].stock,700);
+  const latest=app.db.prepare('SELECT content FROM point_print_jobs WHERE order_id=? ORDER BY part DESC LIMIT 1').get(created.body.id);
+  assert.match(latest.content,/COMANDA ACTUALIZADA.*Boneless · \$525\.00 · 1250 g · BBQ \+ Mango habanero/);
 });
 
 test('conserva las notas en pedidos largos y cancela una impresión que la Point todavía no recogió',async t => {

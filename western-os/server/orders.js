@@ -9,6 +9,7 @@ import { moveStock } from './supply.js';
 import { enqueuePointPrint, hasPointPrinter, pointPrintStatus } from './point-printing.js';
 import { isGoogleMapsLink } from '../public/order-location.js';
 import { dinerLabel, maxDiners } from '../public/order-diners.js';
+import { wingSelectionKey, wingType, wingVariant } from '../public/wing-options.js';
 
 const methods = z.enum(['cash','card','transfer']);
 const variant = z.object({ id:id.optional(), name:label(80), price_cents:cents.nullable().default(null),
@@ -17,9 +18,14 @@ const product = z.object({ name:label(), category:label(70), description:text(50
   recipe_id:id.nullable().default(null), available:z.boolean(), published:z.boolean(),
   variants:z.array(variant).max(50).optional() });
 const optionalId = id.nullish().transform(value => value ?? undefined);
+const wingOptions = z.object({
+  sauce_variant_ids:z.array(id).min(1).max(50),
+  amount_cents:cents.min(1).optional(),
+  serving_quantity:z.number().int().min(1).max(100_000).optional()
+});
 const orderLine = z.object({
   product_id:id, quantity:z.number().int().min(1).max(100), notes:text(200), variant_id:optionalId,
-  diner_number:z.number().int().min(1).max(maxDiners).nullish()
+  diner_number:z.number().int().min(1).max(maxDiners).nullish(),wing_options:wingOptions.nullish()
 });
 const deliveryDetails = {
   delivery_reference:z.string().trim().max(200).optional(),
@@ -95,6 +101,7 @@ function orderLineReader(db,branch,online=false) {
   return item => {
     const product = findProduct.get(item.product_id,branch);
     if (!product?.available || (online && !product.published)) throw new HttpError(409,'Un producto dejó de estar disponible. Actualiza el menú.');
+    if (item.wing_options) return readWingLine(product,item,findVariant);
     const selected = item.variant_id ? findVariant.get(item.variant_id,product.id) : null;
     if ((product.has_variants || item.variant_id) && !selected) {
       throw new HttpError(409,'Selecciona una variante disponible de '+product.name+'.');
@@ -109,14 +116,51 @@ function orderLineReader(db,branch,online=false) {
   };
 }
 
+const wingMoney = new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'});
+const readLineOptions = row => ({ ...row,wing_options:row.wing_options?JSON.parse(row.wing_options):null });
+
+function readWingLine(product,item,findVariant) {
+  const type = wingType(product.name);
+  const options = item.wing_options;
+  const amount = options.amount_cents;
+  const size = options.serving_quantity;
+  const ids = [...new Set(options.sauce_variant_ids)].sort((a,b)=>a-b);
+  const choices = ids.map(id=>{
+    const variant = findVariant.get(id,product.id);
+    return variant && wingVariant(type,variant);
+  });
+  if (!type || choices.some(choice=>!choice) || new Set(choices.map(choice=>choice.sauce.toLowerCase())).size!==choices.length) {
+    throw new HttpError(422,'Elige salsas disponibles de Alitas o Boneless.');
+  }
+  if (amount===undefined && (size!==undefined || new Set(choices.map(choice=>choice.portion)).size!==1)) {
+    throw new HttpError(422,'Elige las salsas de la misma presentación.');
+  }
+  if (amount!==undefined && (item.quantity!==1 || item.variant_id)) {
+    throw new HttpError(422,'Cada partida por importe se registra con cantidad 1.');
+  }
+  const portion = amount===undefined ? choices[0].portion : null;
+  const sauces = choices.map(choice=>choice.sauce);
+  const recipes = new Set(choices.map(choice=>choice.recipe_id??product.recipe_id));
+  const manualStock = amount!==undefined || recipes.size>1;
+  const recipeId = manualStock?null:recipes.values().next().value;
+  const description = amount===undefined ? portion : wingMoney.format(amount/100);
+  const name = [product.name,description,size===undefined?'':size+' '+type.unit,sauces.join(' + ')].filter(Boolean).join(' · ');
+  return {
+    product_id:product.id,variant_id:portion?ids[0]:null,quantity:item.quantity,notes:item.notes,diner_number:item.diner_number??null,
+    name,price_cents:amount??Math.max(...choices.map(choice=>choice.price_cents??product.price_cents)),
+    recipe_id:recipeId,variant_recipe_id:recipeId,
+    wing_options:{sauce_variant_ids:ids,sauces,portion,amount_cents:amount,serving_quantity:size,manual_stock:manualStock}
+  };
+}
+
 function lineArguments(line) {
   return [line.product_id,line.name,line.quantity,line.price_cents,line.notes,line.variant_id,line.variant_recipe_id,
-    line.cost_cents??null,line.recipe_snapshot??null,line.diner_number??null];
+    line.cost_cents??null,line.recipe_snapshot??null,line.diner_number??null,line.wing_options?JSON.stringify(line.wing_options):null];
 }
 
 function orderLineWriter(db) {
-  return db.prepare(`INSERT INTO order_items(order_id,product_id,name,quantity,price_cents,notes,variant_id,variant_recipe_id,cost_cents,recipe_snapshot,diner_number)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
+  return db.prepare(`INSERT INTO order_items(order_id,product_id,name,quantity,price_cents,notes,variant_id,variant_recipe_id,cost_cents,recipe_snapshot,diner_number,wing_options)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`);
 }
 
 export function createOrder(db, config, input, user = null) {
@@ -124,6 +168,9 @@ export function createOrder(db, config, input, user = null) {
   const branch = user?.branch_id ?? 1;
   const online = !user;
   if (online && !config.secret) throw new HttpError(503,'Los pedidos en línea están pendientes de configuración.');
+  if (online && data.items.some(item=>item.wing_options?.amount_cents!==undefined)) {
+    throw new HttpError(422,'Los pedidos por importe se registran desde el punto de venta.');
+  }
   if (online && data.attendant_id) throw new HttpError(422,'La asignación de personal se hace desde el punto de venta.');
   if (online && (!['pickup','delivery'].includes(data.channel) || !data.contact_name || !/^[+\d\s()-]{8,25}$/.test(data.phone) || data.phone.replace(/\D/g,'').length<8)) {
     throw new HttpError(422,'Indica cómo deseas recibir tu pedido, tu nombre y un número de teléfono válido.');
@@ -172,6 +219,9 @@ const transitions = {
 const kitchenTransitions = { accepted:'preparing', preparing:'ready' };
 
 function preparedLine(readRecipe,line) {
+  if (line.wing_options?.manual_stock) {
+    return { ...line,cost_cents:null,recipe_snapshot:JSON.stringify({stock_ready:false,requirements:[]}) };
+  }
   if (!line.recipe_id) return line;
   const view = readRecipe(line.recipe_id);
   const unitCost = view.direct?.toString() ?? null;
@@ -223,12 +273,12 @@ function transition(db,config,user,orderId,input,mode) {
     const inventorySkipped = [];
     if (input.state==='preparing') {
       const readRecipe = createCostReader(db,branch);
-      const rows = db.prepare(`SELECT i.id,i.name,i.quantity,CASE WHEN i.variant_id IS NULL THEN p.recipe_id ELSE i.variant_recipe_id END AS recipe_id
+      const rows = db.prepare(`SELECT i.id,i.name,i.quantity,i.wing_options,CASE WHEN i.variant_id IS NULL THEN p.recipe_id ELSE i.variant_recipe_id END AS recipe_id
         FROM order_items i JOIN products p ON p.id=i.product_id WHERE i.order_id=?`).all(orderId);
       const prepared = [];
-      for (const row of rows) {
-        if (!row.recipe_id) continue;
+      for (const row of rows.map(readLineOptions)) {
         const line = preparedLine(readRecipe,row);
+        if (!line.recipe_snapshot) continue;
         if (!JSON.parse(line.recipe_snapshot).stock_ready) inventorySkipped.push(row.name);
         prepared.push(line);
         db.prepare('UPDATE order_items SET cost_cents=?,recipe_snapshot=? WHERE id=?')
@@ -283,7 +333,7 @@ function editOrder(db,config,user,orderId,data) {
       edited.attendant_name = attendant?.name ?? '';
     }
 
-    const previous = db.prepare('SELECT * FROM order_items WHERE order_id=? ORDER BY id').all(orderId);
+    const previous = db.prepare('SELECT * FROM order_items WHERE order_id=? ORDER BY id').all(orderId).map(readLineOptions);
     const byId = new Map(previous.map(line=>[line.id,line]));
     const ids = data.items.flatMap(row=>row.line_id?[row.line_id]:[]);
     if (new Set(ids).size!==ids.length || ids.some(id=>!byId.has(id))) throw new HttpError(422,'Una partida no pertenece al pedido.');
@@ -296,8 +346,11 @@ function editOrder(db,config,user,orderId,data) {
     const lines = data.items.map(item=>{
       const prior = byId.get(item.line_id);
       const diner = item.diner_number===undefined ? prior?.diner_number??null : item.diner_number;
-      const selection = { ...item,diner_number:diner };
-      const sameProduct = prior && prior.product_id===item.product_id && prior.variant_id===(item.variant_id??null);
+      const sameVariant = prior?.product_id===item.product_id && prior?.variant_id===(item.variant_id??null);
+      const options = item.wing_options===undefined && sameVariant ? prior.wing_options : item.wing_options;
+      const selection = { ...item,diner_number:diner,wing_options:options };
+      const sameProduct = sameVariant && wingSelectionKey(prior.wing_options)===wingSelectionKey(options);
+      if (options?.amount_cents!==undefined && item.quantity!==1) throw new HttpError(422,'Registra una partida por cada importe.');
       if (sameProduct) {
         if (prior.quantity!==item.quantity) changes.push(prior.name+': '+prior.quantity+' → '+item.quantity);
         if (prior.notes!==item.notes) changes.push('Cambió la nota de '+prior.name);
@@ -317,7 +370,7 @@ function editOrder(db,config,user,orderId,data) {
     if (total<paidFor(db,orderId)) throw new HttpError(409,'El importe nuevo queda por debajo de lo ya cobrado.');
     if (hasPrepared) applyOrderStock(db,user,orderId,previous,lines,'Edición de pedido '+orderId);
     const updateLine = db.prepare(`UPDATE order_items SET product_id=?,name=?,quantity=?,price_cents=?,notes=?,variant_id=?,variant_recipe_id=?,
-      cost_cents=?,recipe_snapshot=?,diner_number=? WHERE id=? AND order_id=?`);
+      cost_cents=?,recipe_snapshot=?,diner_number=?,wing_options=? WHERE id=? AND order_id=?`);
     const insert = orderLineWriter(db);
     const remove = db.prepare('DELETE FROM order_items WHERE id=? AND order_id=?');
     for (const line of previous) if (!idsToKeep.has(line.id)) remove.run(line.id,orderId);
@@ -393,8 +446,9 @@ export function ordersRouter(db,config) {
   router.get('/orders/:id',orders,(req,res) => {
     const row = orderFor(db,req.user.branch_id,pathId.parse(req.params.id));
     const { tracking_hash,tracking_expires,request_hash,request_id,...output } = row;
-    const items = db.prepare(`SELECT id,product_id,variant_id,name,quantity,price_cents,notes,diner_number,json_extract(recipe_snapshot,'$.stock_ready') AS stock_ready
-      FROM order_items WHERE order_id=? ORDER BY id`).all(row.id);
+    const items = db.prepare(`SELECT id,product_id,variant_id,name,quantity,price_cents,notes,diner_number,wing_options,
+      json_extract(recipe_snapshot,'$.stock_ready') AS stock_ready
+      FROM order_items WHERE order_id=? ORDER BY id`).all(row.id).map(readLineOptions);
     const payments = db.prepare('SELECT method,cents,tip_cents,created_at FROM payments WHERE order_id=? ORDER BY id').all(row.id);
     res.json({ ...output,items,payments,can_edit:editableOrderStates.includes(row.state),edits:editLogRows(orderEditLog(db),row.id),
       paid_cents:paidFor(db,row.id),point_print:pointPrintStatus(db,row.id),can_point_print:hasPointPrinter(config,row) && printableOrder(row) });
@@ -439,7 +493,8 @@ export function ordersRouter(db,config) {
   router.get('/kitchen',kitchen,(req,res) => {
     const rows = db.prepare(`SELECT o.id,o.channel,o.state,o.notes,o.version,o.created_at,o.attendant_name,t.name AS table_name
       FROM orders o LEFT JOIN restaurant_tables t ON t.id=o.table_id WHERE o.branch_id=? AND o.state IN ('accepted','preparing','ready') ORDER BY o.id LIMIT 150`).all(req.user.branch_id);
-    const items = db.prepare(`SELECT name,quantity,notes,diner_number,json_extract(recipe_snapshot,'$.stock_ready') AS stock_ready
+    const items = db.prepare(`SELECT name,quantity,notes,diner_number,json_extract(wing_options,'$.manual_stock') AS manual_stock,
+      json_extract(recipe_snapshot,'$.stock_ready') AS stock_ready
       FROM order_items WHERE order_id=? ORDER BY id`);
     const edits = orderEditLog(db);
     res.json(rows.map(row => ({ ...row,items:items.all(row.id),edits:editLogRows(edits,row.id) })));

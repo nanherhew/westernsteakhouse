@@ -1,10 +1,7 @@
 import { button,esc,field,money } from './ui.js';
 import { dinerLabel,maxDiners } from '../order-diners.js';
-
-const portionTypes = new Map([
-  ['alitas',['Piezas',/^\d+\s*(?:piezas?|pzas?)$/i]],
-  ['boneless',['Gramos',/^\d+\s*(?:g|gr|kg)$/i]]
-]);
+import { wingType,wingVariant } from '../wing-options.js';
+import { renderWingChoices,updateWingPicker,wingPickerValues } from './wing-picker.js';
 const choose=['','Seleccionar…'];
 const namedSelect=(name,label,value,list)=>field(name,label,value,{list:[choose,...list],required:true});
 const hidden=(name,value='')=>'<input type="hidden" name="'+name+'" value="'+esc(value)+'">';
@@ -35,29 +32,18 @@ export function orderPicker(products, original=[]) {
     const selected=String(selection.variant ?? (same ? prior.variant_id ?? 'base' : ''));
     const nameKey=product?.name.toLowerCase().trim();
     const variants=(product?.available ? product.variants ?? [] : []).filter(variant=>variant.available);
-    if (same && prior.variant_id && !variants.some(variant=>variant.id===prior.variant_id)) {
+    if (same && prior.variant_id && !prior.wing_options && !variants.some(variant=>variant.id===prior.variant_id)) {
       variants.push({id:prior.variant_id,name:prior.name.split(' · ').slice(1).join(' · ')||prior.name,price_cents:prior.price_cents});
     }
     const unitPrice=id=>same && String(prior.variant_id ?? 'base')===String(id)
       ? prior.price_cents : variants.find(row=>String(row.id)===String(id))?.price_cents ?? product?.price_cents;
-    if (!variants.length) return hidden('variant_id')+price(unitPrice('base'));
-
-    const portionType=portionTypes.get(nameKey);
-    const pairs=variants.map(variant=>{
-      const [portion,sauce,...extra]=variant.name.split(/\s*·\s*/);
-      return {id:variant.id,portion,sauce,extra};
-    });
+    const type=wingType(product?.name??prior?.name.split(' · ')[0]);
+    const pairs=type?variants.map(variant=>wingVariant(type,{...variant,price_cents:variant.price_cents??product?.price_cents})): [];
     const legacyBase=same && !prior.variant_id;
-    if (!legacyBase && portionType && pairs.every(pair=>portionType[1].test(pair.portion) && pair.sauce && !pair.extra.length)) {
-      const chosen=pairs.find(pair=>String(pair.id)===selected);
-      const portion=selection.portion ?? chosen?.portion ?? '';
-      const withPortion=pairs.filter(pair=>pair.portion===portion);
-      const pick=withPortion.find(pair=>pair.sauce===chosen?.sauce);
-      const amounts=[...new Set(pairs.map(pair=>pair.portion))].map(amount=>[amount,amount]);
-      const sauces=withPortion.map(pair=>[pair.id,pair.sauce]);
-      return '<div class="order-portion">'+namedSelect('portion',portionType[0],portion,amounts)+
-        namedSelect('variant_id','Salsa',pick?.id,sauces)+(pick?price(unitPrice(pick.id)):price())+'</div>';
+    if (type && ((same && prior.wing_options) || (!legacyBase && pairs.length && pairs.every(Boolean)))) {
+      return renderWingChoices(type,pairs.filter(Boolean),same?prior:null,selection);
     }
+    if (!variants.length) return hidden('variant_id')+price(unitPrice('base'));
     const label=nameKey==='tacos'?'Tipo de taco':'Variante';
     const options=variants.map(variant=>[variant.id,variant.name+' · '+money(unitPrice(variant.id))]);
     if (legacyBase) options.unshift(['base','Sin variante (pedido original)']);
@@ -102,33 +88,33 @@ export function orderPicker(products, original=[]) {
       refreshDiners();
     };
     refreshDiners();
-    const settle=area=>{
-      const portion=area.querySelector('[name=portion]');
-      if (portion) area.querySelector('[name=variant_id]').disabled=!portion.value;
-    };
-    lines.querySelectorAll('[data-order-choices]').forEach(settle);
+    lines.querySelectorAll('[data-order-choices]').forEach(updateWingPicker);
     lines.onchange=({target})=>{
-      if (!['product_id','portion','variant_id'].includes(target.name)) return;
+      if (!['product_id','portion','wing_mode'].includes(target.name) && !target.matches('[data-sauce-id]')) return;
       const line=target.closest('.input-line');
       const area=line.querySelector('[data-order-choices]');
       const prior=originals.get(line.querySelector('[name=line_id]').value);
       const product=line.querySelector('[name=product_id]').value;
       if (target.name==='product_id') {
         area.innerHTML=choices(product,prior);
-      } else if (target.name==='portion' || area.querySelector('[name=portion]')) {
-        const portion=area.querySelector('[name=portion]').value;
-        const variant=area.querySelector('[name=variant_id]').value;
-        area.innerHTML=choices(product,prior,{portion,variant});
-        if (portion || target.name==='portion') area.querySelector('[name='+target.name+']').focus();
+      } else if (['wing_mode','portion'].includes(target.name)) {
+        const values=wingPickerValues(area);
+        if (target.name==='wing_mode' && values.mode==='amount') values.portion=undefined;
+        area.innerHTML=choices(product,prior,values);
+        area.querySelector('[name='+target.name+']')?.focus();
       }
-      settle(area);
+      updateWingPicker(area);
     };
+    lines.addEventListener('input',({target})=>{
+      if (['wing_amount','wing_serving'].includes(target.name)) updateWingPicker(target.closest('[data-order-choices]'));
+    });
   }
   return {available:active.length>0,render,dinerControls,wire};
 }
 
-export const readOrderLines=rows=>rows.map(row=>({
+export const readOrderLines=(rows,{editing=false}={})=>rows.map(row=>({
   line_id:Number(row.line_id)||undefined,
   product_id:Number(row.product_id),variant_id:Number(row.variant_id)||null,
-  quantity:Number(row.quantity),notes:row.notes,diner_number:Number(row.diner_number)||null
+  quantity:Number(row.quantity),notes:row.notes,diner_number:Number(row.diner_number)||null,
+  wing_options:row.wing_selection?JSON.parse(row.wing_selection):editing?null:undefined
 }));

@@ -242,8 +242,8 @@ try{
   await admin.goto(app.origin+'/admin#pos');
   await admin.getByRole('button',{name:'Nuevo pedido'}).click();
   const product=dialog.getByRole('combobox',{name:'Platillo'});
-  const sauce=dialog.getByRole('combobox',{name:'Salsa'});
-  assert.equal(await sauce.count(),0);
+  const sauces=dialog.getByRole('group',{name:'Salsas'});
+  assert.equal(await sauces.count(),0);
   for (const cut of ['Porterhouse','Rib Eye','Cowboy','New York']) {
     await product.selectOption({label:cut});
     assert.equal(await dialog.getByRole('combobox',{name:'Variante'}).count(),0);
@@ -251,13 +251,13 @@ try{
   await product.selectOption({label:'Tacos'});
   await dialog.getByRole('combobox',{name:'Tipo de taco'}).selectOption({label:'Asada · $19.00'});
   await product.selectOption({label:'Boneless'});
-  assert.ok(await sauce.isDisabled());
+  assert.equal(await sauces.count(),0);
   await dialog.getByRole('combobox',{name:'Gramos'}).selectOption({label:'250 g'});
-  await sauce.selectOption({label:'Mango habanero'});
+  await sauces.getByRole('checkbox',{name:'Mango habanero'}).check();
   await product.selectOption({label:'Alitas'});
-  assert.ok(await sauce.isDisabled());
+  assert.equal(await sauces.count(),0);
   await dialog.getByRole('combobox',{name:'Piezas'}).selectOption({label:'20 piezas'});
-  await sauce.selectOption({label:'Buffalo'});
+  await sauces.getByRole('checkbox',{name:'Buffalo'}).check();
   await dialog.getByText('$330.00',{exact:true}).waitFor();
   await dialog.getByRole('checkbox',{name:'Separar platillos por cliente'}).check();
   await dialog.getByRole('combobox',{name:'Asignar a'}).selectOption({label:'Cliente 2'});
@@ -269,6 +269,13 @@ try{
   await product.nth(2).selectOption({label:'Tacos'});
   await dialog.getByRole('combobox',{name:'Tipo de taco'}).selectOption({label:'Asada · $19.00'});
   await dialog.getByRole('combobox',{name:'Asignar a'}).nth(2).selectOption({label:'Cliente 1'});
+  await dialog.getByRole('button',{name:'Agregar partida'}).click();
+  await product.nth(3).selectOption({label:'Boneless'});
+  await dialog.getByRole('combobox',{name:'Forma de pedir'}).nth(1).selectOption({label:'Por importe'});
+  await dialog.getByRole('spinbutton',{name:'Importe (MXN)'}).fill('500');
+  await dialog.getByRole('spinbutton',{name:'Gramos para Cocina (opcional)'}).fill('1200');
+  await sauces.nth(1).getByRole('checkbox',{name:'BBQ',exact:true}).check();
+  await sauces.nth(1).getByRole('checkbox',{name:'Mango habanero'}).check();
   assert.equal(await dialog.getByRole('img').count(),0);
   assert.ok(await dialog.evaluate(element=>element.scrollWidth<=element.clientWidth+1),'Selector desborda en teléfono');
   await dialog.getByRole('button',{name:'Guardar'}).click();
@@ -278,10 +285,15 @@ try{
   for(const [diner,dish] of [['Cliente 1','Tacos · Asada'],['Cliente 2','Alitas · 20 piezas · Buffalo'],['Cliente 3','Rib Eye']]){
     await dialog.locator('.diner-group').filter({has:admin.getByRole('heading',{name:diner,exact:true})}).getByText(dish,{exact:true}).waitFor();
   }
+  await dialog.getByText('Boneless · $500.00 · 1200 g · BBQ + Mango habanero',{exact:true}).waitFor();
   await dialog.getByRole('button',{name:'Editar pedido'}).click();
-  assert.deepEqual(await dialog.getByRole('combobox',{name:'Asignar a'}).evaluateAll(elements=>elements.map(select=>select.value)),['2','3','1']);
+  assert.deepEqual(await dialog.getByRole('combobox',{name:'Asignar a'}).evaluateAll(elements=>elements.map(select=>select.value)),['2','3','1','']);
+  assert.equal(await dialog.getByRole('spinbutton',{name:'Importe (MXN)'}).inputValue(),'500');
+  assert.ok(await sauces.nth(1).getByRole('checkbox',{name:'BBQ',exact:true}).isChecked());
+  assert.ok(await sauces.nth(1).getByRole('checkbox',{name:'Mango habanero'}).isChecked());
   console.log('Costos incompletos, personal, tarifas, variantes, pedido público, seguimiento, impresión y reservación verificados en Chromium.');
   console.log('Edición de comandas, aviso de Cocina, reimpresión y asignación de platillos a tres clientes verificadas en teléfono.');
+  console.log('Captura de $500 de boneless, varias salsas y recuperación de la selección verificadas en teléfono.');
   assert.deepEqual(failures,[]);
 }finally{
   await browser?.close();

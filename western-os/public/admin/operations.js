@@ -14,6 +14,8 @@ const pointPrintLabels={
   cancelled:'La impresión de la comanda se canceló.'
 };
 const noStockMessage='Inventario pendiente por datos incompletos en la receta.';
+const manualStockMessage='Esta partida requiere registrar el consumo en inventario manualmente.';
+const stockMessage=item=>item.manual_stock || item.wing_options?.manual_stock ? manualStockMessage : item.stock_ready===0 ? noStockMessage : '';
 const change=(api,path,method,data)=>api(path,{method,data});
 const post=(api,path,data)=>change(api,path,'POST',data);
 const patch=(api,path,data)=>change(api,path,'PATCH',data);
@@ -242,7 +244,7 @@ async function pos(ctx) {
       select('attendant_id','Mesero',row.attendant_id,attendantChoices(staff,row),false)+note('notes','Notas',row.notes)+
       field('reason','Motivo del cambio','',{type:'textarea',full:true,required:true})+picker.dinerControls(),
       picker.render,(common,items)=>patch(ctx.api,'/orders/'+row.id,{...common,version:row.version,
-        attendant_id:Number(common.attendant_id)||null,items:readOrderLines(items)}),()=>{
+        attendant_id:Number(common.attendant_id)||null,items:readOrderLines(items,{editing:true})}),()=>{
         notify('Cambios guardados');
         return ctx.reload();
       },row.items);
@@ -269,7 +271,7 @@ async function pos(ctx) {
       (row.attendant_name?'<p><strong>Mesero</strong> · '+esc(row.attendant_name)+'</p>':'')+
       '<div class="result-grid">'+metric('Estado',labelState(row.state))+metric('Total',money(row.total_cents))+metric('Saldo',money(unpaid))+'</div>'+
       panel('Comanda',orderGroups(row.items,items=>table(['Platillo','Cantidad','Precio','Nota'],items.map(item=>[
-        esc(item.name),item.quantity,money(item.price_cents),esc(item.notes)+(item.stock_ready===0?'<p>'+esc(noStockMessage)+'</p>':'')
+        esc(item.name),item.quantity,money(item.price_cents),esc(item.notes)+(stockMessage(item)?'<p>'+esc(stockMessage(item))+'</p>':'')
       ]))))+orderEdits(row.edits)+
       (row.point_print?'<p role="status"><strong>Point</strong> · '+esc(pointPrintLabels[row.point_print])+'</p>':'')+
       (row.payments.length?panel('Pagos',table(['Método','Importe','Propina'],row.payments.map(payment=>[esc(labelState(payment.method)),money(payment.cents),money(payment.tip_cents)]))):'')+
@@ -364,7 +366,7 @@ async function kitchen(ctx) {
         '</h2><p>'+esc(row.table_name || labelState(row.channel))+' · '+esc(fmtTime(row.created_at))+'</p></div>'+stateBadge(row.state)+'</div>'+
         (row.attendant_name?'<p><strong>Mesero</strong> · '+esc(row.attendant_name)+'</p>':'')+
         orderGroups(row.items,items=>'<ul>'+items.map(item=>'<li><strong>'+item.quantity+' × '+esc(item.name)+'</strong>'+
-          (item.notes?'<p>'+esc(item.notes)+'</p>':'')+(item.stock_ready===0?'<p>'+esc(noStockMessage)+'</p>':'')+'</li>').join('')+'</ul>')+
+          (item.notes?'<p>'+esc(item.notes)+'</p>':'')+(stockMessage(item)?'<p>'+esc(stockMessage(item))+'</p>':'')+'</li>').join('')+'</ul>')+
         (row.notes?'<p>'+esc(row.notes)+'</p>':'')+orderEdits(row.edits)+
         (row.state!=='ready'?action(nextOrder[row.state][1],'kitchen',row.id):'')+'</article>').join('')+'</div>':
         empty('Cocina al día','Las comandas aparecen al aceptar un pedido desde el punto de venta.','cooking-pot');
