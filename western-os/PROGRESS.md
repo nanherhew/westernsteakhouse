@@ -131,3 +131,9 @@ La sección **La Carta** de la página principal muestra las dos láminas del tr
 Las tarjetas de platillos usan las imágenes compartidas por Western Steak House. Cada tipo de refresco y cerveza del catálogo tiene una foto de producto con fondo blanco que aparece al elegir su variante. Se mantuvieron las cuatro fotos de los cortes individuales. Los enlaces de las fotografías de catálogo están en `public/menu-photos/creditos.txt`.
 
 Pasaron 24 pruebas de Node.js y el recorrido en Chromium de ocho resoluciones. Se comprobó la ampliación del tríptico, las 19 rutas de fotos de las bebidas y el cambio de imagen al elegir una variante y editarla desde el resumen del pedido.
+
+## Fotografías en la portada pública
+
+Las tarjetas de **¿Qué te trajo al oeste?** muestran un corte New York, una hamburguesa doble y alitas. La sección **No lo pienses demasiado** incluye una foto de pizza junto al enlace de WhatsApp. Las cuatro imágenes parten de fotografías de la carta anterior y se retocaron con IA para recuperar detalle y extender sus fondos. Se sirvieron en WebP desde `assets/`.
+
+Se verificó que las cuatro fotos cargan y que los enlaces a la carta y WhatsApp siguen disponibles en seis anchos, de 320 a 1366 píxeles. Pasó el recorrido general de Chromium en ocho resoluciones.
