@@ -16,7 +16,8 @@ Todas las rutas API responden JSON y utilizan la sucursal de la sesión. Para mu
 | `GET/POST /api/suppliers`; `GET/POST /api/purchases` | Compras y proveedores. El precio de partida es su total antes de impuestos. |
 | `GET /api/inventory`; `GET /api/inventory/:id/movements`; `POST /api/inventory/:id/adjust` | Existencias, historial y conteo con valor esperado. |
 | `GET/POST /api/products`; `PATCH /api/products/:id` | Catálogo, precio, publicación y variantes con precio o receta propios. |
-| `GET/POST /api/tables`; `GET/POST /api/delivery-zones`; `PATCH /api/delivery-zones/:id` | Mesas, código postal, distancia en metros, tarifa y disponibilidad por zona. |
+| `GET/POST /api/tables`; `PATCH /api/tables/:id` | Mesas y plano. Las posiciones usan `plan_column` y `plan_row` en el área de la mesa. Los dos valores pueden quedar vacíos para colocarla automáticamente. Las ediciones requieren la versión actual. |
+| `GET/POST /api/delivery-zones`; `PATCH /api/delivery-zones/:id` | Código postal, distancia en metros, tarifa y disponibilidad por zona. |
 | `GET/POST /api/staff`; `PATCH /api/staff/:id`; `PATCH /api/orders/:id/attendant` | Personal de la sucursal y asignación de mesero. |
 | `GET/POST /api/orders`; `GET/PATCH /api/orders/:id`; `PATCH /api/orders/:id/state` | Las altas exigen un UUID en `request_id`. La edición admite pedidos pendientes, aceptados, en preparación y listos. Requiere versión, motivo y partidas. Las partidas existentes se identifican por `line_id`. Cada partida puede llevar un `diner_number` entre 1 y 50, o `null` para compartir. Para entregas se admiten `delivery_reference` y `delivery_map_url`. |
 | `POST /api/orders/:id/print` | Envía una copia de la comanda a la Point configurada. Requiere un UUID en `request_id` y un pedido aceptado o posterior que siga vigente. Si ya hay una impresión en espera, devuelve 409. |

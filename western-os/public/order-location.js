@@ -16,3 +16,8 @@ export function deliveryMapUrl(order) {
   const query=[order.address,order.delivery_zone_name,order.delivery_postal_code,'Cárdenas, Tabasco, México'].filter(Boolean).join(', ');
   return 'https://www.google.com/maps/search/?'+new URLSearchParams({api:'1',query});
 }
+
+export function googleMapsPin(latitude,longitude) {
+  const query=latitude.toFixed(6)+','+longitude.toFixed(6);
+  return 'https://www.google.com/maps/search/?'+new URLSearchParams({api:'1',query});
+}

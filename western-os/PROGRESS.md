@@ -105,3 +105,13 @@ En el Punto de venta, **Forma de pedir** ofrece una presentación del menú o un
 El inventario se registra manualmente para las partidas por importe y para las mezclas de salsas con recetas distintas. Una presentación con varias salsas que usan la misma receta consume una sola preparación por unidad.
 
 Pasaron 22 pruebas de Node.js y la revisión en Chromium de ocho resoluciones. Se verificaron la captura de $500 de boneless, la selección y edición de varias salsas, el cálculo del saldo, el inventario y el texto que recibe la cola de la Point.
+
+## Captura guiada de pedidos
+
+**Nuevo pedido** abre tres tarjetas con foto para Restaurante, Domicilio y Recoger. Las mesas se eligen en un plano por área. En **Configuración → Mesas** se puede asignar una posición a cada mesa y las mesas sin posición se ubican automáticamente.
+
+La carta del punto de venta presenta cada platillo como una tarjeta con nombre y foto. Al abrir una tarjeta aparece la configuración de cantidad y variantes. En la revisión se pueden editar o quitar partidas y agregar platillos para otro cliente con el mismo folio. Se recuperaron fotos de la carta y se añadieron imágenes ilustrativas para los tipos de pedido y cervezas.
+
+El mapa de domicilio usa OpenStreetMap y permite arrastrar el pin, tocar el mapa o usar su centro. Las coordenadas se guardan como enlace de Google Maps y se verificó el QR exacto enviado a una Point simulada. La entrega también se puede registrar con los datos manuales.
+
+Se verificaron 22 pruebas de Node.js, el recorrido de los tres canales, el cambio de posición de una mesa, la confirmación de varios clientes y la captura móvil con Chromium en ocho resoluciones.

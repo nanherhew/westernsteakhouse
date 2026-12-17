@@ -37,7 +37,7 @@ export function createApp(db, config, { verifyGoogle, sourceArchive, panelCaptur
       styleSrc:["'self'",'https://fonts.googleapis.com','https://accounts.google.com/gsi/style'],
       // Chart.js calculates canvas dimensions through style properties.
       styleSrcAttr:["'unsafe-inline'"],
-      fontSrc:["'self'",'https://fonts.gstatic.com'], imgSrc:["'self'",'data:','https://images.unsplash.com','https://lh3.googleusercontent.com'],
+      fontSrc:["'self'",'https://fonts.gstatic.com'], imgSrc:["'self'",'data:','https://images.unsplash.com','https://lh3.googleusercontent.com','https://tile.openstreetmap.org'],
       frameSrc:['https://accounts.google.com/gsi/','https://www.google.com'],
       connectSrc:["'self'",'https://accounts.google.com/gsi/'], mediaSrc:["'self'"],
       objectSrc:["'none'"], frameAncestors:["'none'"], upgradeInsecureRequests:config.secure?[]:null

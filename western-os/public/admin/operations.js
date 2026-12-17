@@ -4,9 +4,10 @@ import { receiptDialog } from './ocr.js';
 import { orderPicker,readOrderLines } from './order-picker.js';
 import { deliveryMapUrl } from '../order-location.js';
 import { dinerLabel,groupOrderItems } from '../order-diners.js';
+import { newOrderWizard } from './order-wizard.js';
+import { editTablePlan } from './table-plan.js';
 
 const methods=[['cash','Efectivo'],['card','Tarjeta'],['transfer','Transferencia']];
-const channels=[['pickup','Para recoger'],['delivery','Domicilio'],['dine-in','En restaurante'],['event','Evento']];
 const pointPrintLabels={
   pending:'Comanda en espera de impresión.',
   printed:'Comanda impresa.',
@@ -207,33 +208,7 @@ async function pos(ctx) {
     ]),'No hay pedidos todavía'));
   async function newOrder(tableId=''){
     const [products,zones,staff]=await Promise.all([ctx.api('/products'),ctx.api('/delivery-zones?available=1'),ctx.api('/staff?available=1')]);
-    const picker=orderPicker(products);
-    if(!picker.available)return showDialog('Nuevo pedido',empty('No hay platillos disponibles','Activa un platillo en el catálogo para empezar.'));
-    const requestId=crypto.randomUUID();
-    const host=multiDialog('Nuevo pedido',select('channel','Canal',tableId?'dine-in':'pickup',channels)+
-      select('method','Método previsto','cash',methods)+select('table_id','Mesa',tableId,[['','Ninguna'],...nameList(tables.filter(row=>!row.order_id))],false)+
-      select('attendant_id','Mesero','',attendantChoices(staff),false)+
-      select('delivery_zone_id','Zona de entrega','',[['','Ninguna'],...zones.map(zone=>[zone.id,zone.name+' · '+money(zone.fee_cents)])],false)+
-      field('contact_name','Cliente')+field('phone','Teléfono','',{type:'tel'})+
-      field('address','Calle y número','',{full:true})+'<div class="full" data-delivery-location hidden>'+deliveryLocationFields()+'</div>'+
-      note('notes','Notas')+picker.dinerControls(),
-      picker.render,
-      (common,items)=>post(ctx.api,'/orders',{...common,request_id:requestId,table_id:Number(common.table_id)||null,
-        delivery_zone_id:Number(common.delivery_zone_id)||null,attendant_id:Number(common.attendant_id)||null,
-        delivery_reference:common.channel==='delivery'?common.delivery_reference:undefined,
-        delivery_map_url:common.channel==='delivery'?common.delivery_map_url:undefined,
-        items:readOrderLines(items)}),ctx.reload);
-    const form=host.querySelector('form');
-    function updateDelivery() {
-      const isDelivery=form.elements.channel.value==='delivery';
-      form.elements.address.required=isDelivery;
-      form.elements.delivery_zone_id.required=isDelivery;
-      form.querySelector('[data-delivery-location]').hidden=!isDelivery;
-      form.elements.delivery_map_url.disabled=!isDelivery;
-    }
-    form.elements.channel.onchange=updateDelivery;
-    updateDelivery();
-    picker.wire(host);
+    if (ctx.active()) newOrderWizard(ctx,{products,tables,zones,staff,tableId});
   }
   async function edit(row){
     const [products,staff]=await Promise.all([ctx.api('/products'),ctx.api('/staff?available=1')]);
@@ -450,11 +425,14 @@ async function settings(ctx) {
   const setup=ctx.can('settings.manage');
   const [users,roles,audit,tables,zones,staff]=await Promise.all([
     manage?ctx.api('/access/users'):[],manage?ctx.api('/access/roles'):null,ctx.can('audit.read')?ctx.api('/audit'):[],
-    setup&&ctx.can('orders.manage')?ctx.api('/tables'):[],setup?ctx.api('/delivery-zones'):[],setup?ctx.api('/staff'):[]
+    setup?ctx.api('/tables'):[],setup?ctx.api('/delivery-zones'):[],setup?ctx.api('/staff'):[]
   ]);
   if(!ctx.active())return;
   ctx.host.innerHTML=head('Configuración','Administra la sucursal y el acceso del personal.')+
-    (setup?panel('Mesas',button('Nueva mesa','data-table','','plus')+table(['Nombre','Área','Capacidad'],tables.map(row=>[esc(row.name),esc(row.area),row.seats]),'Sin mesas configuradas'))+
+    (setup?panel('Mesas',button('Nueva mesa','data-table','','plus')+table(['Nombre','Área','Capacidad','Posición','Acciones'],tables.map(row=>[
+      esc(row.name),esc(row.area),row.seats,row.plan_column?'Fila '+row.plan_row+' · Columna '+row.plan_column:'Automática',
+      action('Editar','table-edit',row.id)
+    ]),'Sin mesas configuradas'))+
       panel('Personal',button('Añadir persona','data-staff','','plus')+table(['Nombre','Puesto','Atiende pedidos','Estado','Acciones'],staff.map(row=>[
         esc(row.name),esc(row.position),row.serves_orders?'Sí':'—',badge(row.active?'Activo':'Inactivo'),action('Editar','staff-edit',row.id)
       ]),'Sin personal registrado'))+
@@ -466,8 +444,8 @@ async function settings(ctx) {
     (ctx.can('audit.read')?panel('Auditoría reciente',table(['Fecha','Cuenta','Acción','Entidad','Resultado'],audit.map(row=>[
       esc(fmtTime(row.created_at)),esc(row.email || 'Sistema'),esc(row.action),esc(row.entity),esc(row.outcome)
     ]),'Sin eventos de auditoría')):'');
-  on(ctx.host,'[data-table]',()=>dialogForm('Nueva mesa',named('name','Nombre')+named('area','Área')+int('seats','Capacidad'),
-    form=>post(ctx.api,'/tables',parsed(form,{number:['seats']})),ctx.reload));
+  on(ctx.host,'[data-table]',()=>editTablePlan(ctx,tables));
+  on(ctx.host,'[data-table-edit]',control=>editTablePlan(ctx,tables,findRow(tables,control,'tableEdit')));
   function zoneForm(row={}) {
     return dialogForm(row.id?'Editar zona':'Nueva zona',named('name','Zona',row.name)+field('postal_code','Código postal',row.postal_code)+
       optionalNumber('distance_m','Distancia estimada (m)',row.distance_m??'')+

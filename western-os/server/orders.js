@@ -10,6 +10,7 @@ import { enqueuePointPrint, hasPointPrinter, pointPrintStatus } from './point-pr
 import { isGoogleMapsLink } from '../public/order-location.js';
 import { dinerLabel, maxDiners } from '../public/order-diners.js';
 import { wingSelectionKey, wingType, wingVariant } from '../public/wing-options.js';
+import { floorColumns, floorRows } from '../public/table-floor.js';
 
 const methods = z.enum(['cash','card','transfer']);
 const variant = z.object({ id:id.optional(), name:label(80), price_cents:cents.nullable().default(null),
@@ -46,6 +47,11 @@ const editOrderInput = z.object({
 const editableOrderStates = ['pending','accepted','preparing','ready'];
 const printableOrder = order => !['pending','cancelled'].includes(order.state);
 const staffInput = z.object({ name:label(), position:label(70), serves_orders:z.boolean(), active:z.boolean().default(true) });
+const tableInput = z.object({
+  name:label(70),area:label(70),seats:z.number().int().min(1).max(100),
+  plan_column:z.number().int().min(1).max(floorColumns).nullish(),
+  plan_row:z.number().int().min(1).max(floorRows).nullish()
+});
 const zoneInput = z.object({ name:label(100), fee_cents:cents.nullable().default(null),
   distance_m:z.number().int().min(0).max(1000000).nullable().default(null),
   postal_code:z.string().trim().regex(/^(?:\d{5})?$/).default(''), active:z.boolean().default(true) });
@@ -187,6 +193,9 @@ export function createOrder(db, config, input, user = null) {
       return { id:existing.id,total_cents:existing.total_cents,state:existing.state,tracking };
     }
     const table = data.table_id ? found(db.prepare('SELECT id FROM restaurant_tables WHERE id=? AND branch_id=?').get(data.table_id,branch)) : null;
+    if (table && db.prepare("SELECT id FROM orders WHERE table_id=? AND state NOT IN ('closed','cancelled')").get(table.id)) {
+      throw new HttpError(409,'La mesa ya tiene un pedido abierto. Sal al Punto de venta para consultar el folio.');
+    }
     const zone = data.delivery_zone_id ? found(db.prepare('SELECT id,fee_cents FROM delivery_zones WHERE id=? AND branch_id=? AND active=1 AND fee_configured=1').get(data.delivery_zone_id,branch)) : null;
     const attendant = attendantFor(db,branch,data.attendant_id);
     const lines = data.items.map(orderLineReader(db,branch,online));
@@ -546,17 +555,38 @@ export function ordersRouter(db,config) {
     });
     res.json(row);
   });
-  router.get('/tables',orders,(req,res) => res.json(db.prepare(`SELECT t.id,t.name,t.area,t.seats,o.id AS order_id
-    FROM restaurant_tables t LEFT JOIN orders o ON o.table_id=t.id AND o.state NOT IN ('closed','cancelled') WHERE t.branch_id=? ORDER BY t.area,t.name`).all(req.user.branch_id)));
-  router.post('/tables',settings,(req,res) => {
-    const value = z.object({ name:label(70), area:label(70), seats:z.number().int().min(1).max(100) }).parse(req.body);
-    const savedId = transaction(db,() => {
-      const row=db.prepare('INSERT INTO restaurant_tables(branch_id,name,area,seats) VALUES (?,?,?,?)').run(req.user.branch_id,value.name,value.area,value.seats);
+  router.get('/tables',(req,res,next) => {
+    if (!req.user?.permissions.some(permission=>['orders.manage','settings.manage'].includes(permission))) return next(new HttpError(403,'Acceso restringido.'));
+    res.json(db.prepare(`SELECT t.id,t.name,t.area,t.seats,t.plan_column,t.plan_row,t.version,o.id AS order_id
+      FROM restaurant_tables t LEFT JOIN orders o ON o.table_id=t.id AND o.state NOT IN ('closed','cancelled')
+      WHERE t.branch_id=? ORDER BY t.area COLLATE NOCASE,t.name COLLATE NOCASE`).all(req.user.branch_id));
+  });
+  function saveTable(req,res) {
+    const editing = req.method==='PATCH';
+    const value = (editing?tableInput.extend(versioned):tableInput).parse(req.body);
+    if ((value.plan_column==null)!==(value.plan_row==null)) throw new HttpError(422,'Selecciona una fila y una columna para la mesa.');
+    const branch = req.user.branch_id;
+    const args = [value.name,value.area,value.seats,value.plan_column??null,value.plan_row??null];
+    const tableId = editing ? pathId.parse(req.params.id) : null;
+    const savedId = transaction(db,()=>{
+      const conflict = db.prepare(`SELECT id FROM restaurant_tables WHERE branch_id=? AND area=? COLLATE NOCASE
+        AND plan_column=? AND plan_row=? AND id IS NOT ?`).get(branch,value.area,...args.slice(3),tableId);
+      if (conflict) throw new HttpError(409,'Ya hay una mesa en esa posición.');
+      if (editing) {
+        changed(db.prepare(`UPDATE restaurant_tables SET name=?,area=?,seats=?,plan_column=?,plan_row=?,version=version+1
+          WHERE id=? AND branch_id=? AND version=?`).run(...args,tableId,branch,value.version));
+        audit(db,req.user,'update','table',tableId);
+        return tableId;
+      }
+      const row=db.prepare('INSERT INTO restaurant_tables(name,area,seats,plan_column,plan_row,branch_id) VALUES (?,?,?,?,?,?)')
+        .run(...args,branch);
       audit(db,req.user,'create','table',row.lastInsertRowid);
       return row.lastInsertRowid;
     });
-    res.status(201).json({ id:savedId });
-  });
+    res.status(editing?200:201).json({id:savedId});
+  }
+  router.post('/tables',settings,saveTable);
+  router.patch('/tables/:id',settings,saveTable);
   router.get('/delivery-zones',(req,res,next) => {
     if (!req.user?.permissions.some(permission => ['orders.manage','settings.manage'].includes(permission))) return next(new HttpError(403,'Acceso restringido.'));
     const rows = db.prepare('SELECT * FROM delivery_zones WHERE branch_id=? ORDER BY name COLLATE NOCASE').all(req.user.branch_id);

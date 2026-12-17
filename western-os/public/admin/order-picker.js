@@ -50,16 +50,16 @@ export function orderPicker(products, original=[]) {
     return namedSelect('variant_id',label,selected,options);
   }
 
-  function render(item) {
+  function render(item,{fixedProduct=false}={}) {
     const productOptionsForRow=[...productOptions];
     if (item.product_id && !active.some(product=>product.id===item.product_id)) {
       productOptionsForRow.push([item.product_id,catalog.get(String(item.product_id))?.name ?? item.name.split(' · ')[0]]);
     }
     return hidden('line_id',item.id)+
-      '<div class="full">'+namedSelect('product_id','Platillo',item.product_id,productOptionsForRow)+'</div>'+
-      '<div class="full order-choices" data-order-choices>'+choices(item.product_id,item)+'</div>'+
+      (fixedProduct?hidden('product_id',item.product_id):'<div class="full">'+namedSelect('product_id','Platillo',item.product_id,productOptionsForRow)+'</div>')+
+      '<div class="full order-choices" data-order-choices>'+choices(item.product_id,item.id?item:null)+'</div>'+
       '<div class="full diner-choice" data-diner-choice>'+dinerField(item.diner_number)+'</div>'+
-      field('quantity','Cantidad',item.quantity??1,{type:'number',step:1,min:1,required:true})+
+      field('quantity','Cantidad',item.quantity??1,{type:'number',step:1,min:1,max:100,required:true})+
       field('notes','Nota de la partida',item.notes);
   }
 
@@ -79,15 +79,17 @@ export function orderPicker(products, original=[]) {
         area.innerHTML=dinerField(selected);
       }
     }
-    mode.onchange=()=>{
-      separate=mode.checked;
+    if (mode) {
+      mode.onchange=()=>{
+        separate=mode.checked;
+        refreshDiners();
+      };
+      addDiner.onclick=()=>{
+        dinerCount++;
+        refreshDiners();
+      };
       refreshDiners();
-    };
-    addDiner.onclick=()=>{
-      dinerCount++;
-      refreshDiners();
-    };
-    refreshDiners();
+    }
     lines.querySelectorAll('[data-order-choices]').forEach(updateWingPicker);
     lines.onchange=({target})=>{
       if (!['product_id','portion','wing_mode'].includes(target.name) && !target.matches('[data-sauce-id]')) return;
@@ -109,7 +111,7 @@ export function orderPicker(products, original=[]) {
       if (['wing_amount','wing_serving'].includes(target.name)) updateWingPicker(target.closest('[data-order-choices]'));
     });
   }
-  return {available:active.length>0,render,dinerControls,wire};
+  return {render,dinerControls,wire};
 }
 
 export const readOrderLines=(rows,{editing=false}={})=>rows.map(row=>({
