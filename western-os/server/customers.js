@@ -29,13 +29,12 @@ const getAccount=(db,customer)=>db.prepare('SELECT id,active FROM loyalty_accoun
 const eligibleRewards=(db,branch,date)=>db.prepare(`SELECT id,name,description,points,max_per_account FROM loyalty_rewards
   WHERE branch_id=? AND available=1 AND starts_on<=? AND (ends_on IS NULL OR ends_on>=?) ORDER BY points,name`).all(branch,date,date);
 
-export function accrueLoyalty(db,config,user,order) {
+export function accrueLoyalty(db,config,user,order,day=localDay(config.zone)) {
   if (!order.customer_id || order.state!=='closed' || order.total_cents<=order.fee_cents) return;
   const account=getAccount(db,order.customer_id);
   if (!account?.active) return;
-  const today=localDay(config.zone);
   const rule=db.prepare(`SELECT points,spend_cents FROM loyalty_rules WHERE branch_id=? AND enabled=1 AND starts_on<=?
-    AND (ends_on IS NULL OR ends_on>=?)`).get(user.branch_id,today,today);
+    AND (ends_on IS NULL OR ends_on>=?)`).get(user.branch_id,day,day);
   if(!rule)return;
   const points=Math.floor((order.total_cents-order.fee_cents)/rule.spend_cents)*rule.points;
   if(points===0)return;

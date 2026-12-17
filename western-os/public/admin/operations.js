@@ -6,6 +6,7 @@ import { deliveryMapUrl } from '../order-location.js';
 import { dinerLabel,groupOrderItems } from '../order-diners.js';
 import { newOrderWizard } from './order-wizard.js';
 import { editTablePlan } from './table-plan.js';
+import { cashDesk } from './cash-desk.js';
 
 const methods=[['cash','Efectivo'],['card','Tarjeta'],['transfer','Transferencia']];
 const pointPrintLabels={
@@ -286,27 +287,13 @@ async function pos(ctx) {
         ...parsed(form,{cash:['cents','tip_cents']}),request_id:requestId }),ctx.reload);
     });
   }
-  async function cashBox(){
-    const sessions=await ctx.api('/cash-sessions');
-    const active=sessions.find(row=>!row.closed_at);
-    const host=showDialog('Caja',panel(active?'Caja abierta':'Caja cerrada',active?
-      '<div class="result-grid">'+metric('Fondo',money(active.opening_cents))+metric('Efectivo esperado',money(active.expected_cents))+'</div>':'<p>Abre caja antes de registrar pagos.</p>')+
-      (active?button('Corte de caja','data-close','primary'):button('Abrir caja','data-open','primary'))+
-      panel('Cortes anteriores',table(['Fecha','Esperado','Contado','Diferencia'],sessions.filter(row=>row.closed_at).map(row=>[
-        esc(fmtTime(row.closed_at)),money(row.expected_cents),money(row.counted_cents),money(row.difference_cents)
-      ]),'Aún no hay cortes')));
-    on(host,'[data-close]',()=>dialogForm('Cerrar caja',cash('counted_cents','Efectivo contado (MXN)')+note('notes','Observaciones'),
-      form=>post(ctx.api,'/cash-sessions/'+active.id+'/close',parsed(form,{cash:['counted_cents']})),ctx.reload,'Cerrar caja'));
-    on(host,'[data-open]',()=>dialogForm('Abrir caja',cash('opening_cents','Fondo inicial (MXN)'),
-      form=>post(ctx.api,'/cash-sessions',parsed(form,{cash:['opening_cents']})),ctx.reload));
-  }
   on(ctx.host,'[data-new]',()=>newOrder());
   on(ctx.host,'[data-order]',control=>detail(Number(control.dataset.order)));
   on(ctx.host,'[data-table]',control=>{
     const row=findRow(tables,control,'table');
     return row.order_id?detail(row.order_id):newOrder(row.id);
   });
-  on(ctx.host,'[data-cash]',cashBox);
+  on(ctx.host,'[data-cash]',()=>cashDesk(ctx));
   await openNew(ctx,()=>newOrder());
 }
 

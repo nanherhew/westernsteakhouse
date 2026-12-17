@@ -5,6 +5,8 @@ import { audit, transaction } from './db.js';
 import { D, createCostReader, rounded } from './costs.js';
 import { cents, changed, digest, found, HttpError, id, label, localDay, pathId, requirePermission, text, versioned } from './core.js';
 import { accrueLoyalty } from './customers.js';
+import { decideOrderClose, orderCloseReviews } from './daily-order-close.js';
+import { paidFor, paymentMethods, recordOrderPayment } from './order-payments.js';
 import { moveStock } from './supply.js';
 import { enqueuePointPrint, hasPointPrinter, pointPrintStatus } from './point-printing.js';
 import { isGoogleMapsLink } from '../public/order-location.js';
@@ -12,7 +14,7 @@ import { dinerLabel, maxDiners } from '../public/order-diners.js';
 import { wingSelectionKey, wingType, wingVariant } from '../public/wing-options.js';
 import { floorColumns, floorRows } from '../public/table-floor.js';
 
-const methods = z.enum(['cash','card','transfer']);
+const methods = z.enum(paymentMethods);
 const variant = z.object({ id:id.optional(), name:label(80), price_cents:cents.nullable().default(null),
   recipe_id:id.nullable().default(null), available:z.boolean().default(true) });
 const product = z.object({ name:label(), category:label(70), description:text(500), price_cents:cents,
@@ -60,7 +62,6 @@ const trackKey = (secret, value) => createHmac('sha256', secret).update('trackin
 const orderFor = (db,branch,id) => found(db.prepare(`SELECT o.*,z.name AS delivery_zone_name,z.postal_code AS delivery_postal_code
   FROM orders o LEFT JOIN delivery_zones z ON z.id=o.delivery_zone_id AND z.branch_id=o.branch_id
   WHERE o.id=? AND o.branch_id=?`).get(id,branch));
-const paidFor = (db,id) => db.prepare('SELECT COALESCE(SUM(cents),0) AS paid FROM payments WHERE order_id=?').get(id).paid;
 const attendantFor = (db,branch,staffId) => staffId ? found(db.prepare(
   'SELECT id,name FROM staff WHERE id=? AND branch_id=? AND active=1 AND serves_orders=1').get(staffId,branch)) : null;
 
@@ -523,17 +524,20 @@ export function ordersRouter(db,config) {
       if (paidFor(db,order.id)+value.cents>order.total_cents) throw new HttpError(422,'El importe supera el saldo pendiente.');
       const session = db.prepare('SELECT id FROM cash_sessions WHERE branch_id=? AND closed_at IS NULL').get(user.branch_id);
       if (!session) throw new HttpError(409,'Abre una caja para registrar pagos.');
-      const record = db.prepare('INSERT INTO payments(order_id,cash_session_id,method,cents,tip_cents,reference,request_id,user_id) VALUES (?,?,?,?,?,?,?,?)')
-        .run(order.id,session.id,value.method,value.cents,value.tip_cents,value.reference,value.request_id,user.id);
-      db.prepare(`INSERT INTO financial_transactions(branch_id,type,category,description,cents,booked_on,method,order_payment_id,user_id)
-        VALUES (?,'income','Venta',?,?,?,?,?,?)`).run(user.branch_id,'Pedido '+order.id,value.cents,localDay(config.zone),value.method,record.lastInsertRowid,user.id);
-      audit(db,user,'register','payment',record.lastInsertRowid,{ order_id:order.id,method:value.method,cents:value.cents });
-      return { id:record.lastInsertRowid,paid_cents:paidFor(db,order.id) };
+      const id = recordOrderPayment(db,user,order.id,session.id,value,localDay(config.zone));
+      return { id,paid_cents:paidFor(db,order.id) };
     });
     res.status(201).json(result);
   });
-  router.get('/cash-sessions',cash,(req,res) => res.json(db.prepare('SELECT * FROM cash_sessions WHERE branch_id=? ORDER BY id DESC LIMIT 30')
-    .all(req.user.branch_id).map(row => cashSummary(db,row))));
+  router.get('/cash-sessions',cash,(req,res) => {
+    const branch = req.user.branch_id;
+    const sessions = db.prepare('SELECT * FROM cash_sessions WHERE branch_id=? AND regularization_day IS NULL ORDER BY closed_at IS NULL DESC,id DESC LIMIT 30').all(branch);
+    const regularizations = db.prepare('SELECT * FROM cash_sessions WHERE branch_id=? AND regularization_day IS NOT NULL ORDER BY regularization_day DESC LIMIT 30').all(branch);
+    res.json([...sessions,...regularizations].map(row=>cashSummary(db,row)));
+  });
+  router.get('/cash-sessions/order-review',cash,(req,res) => res.json(orderCloseReviews(db,config,req.user.branch_id)));
+  router.patch('/cash-sessions/order-review/:id',cash,(req,res) => res.json(
+    decideOrderClose(db,config,req.user,pathId.parse(req.params.id),req.body)));
   router.post('/cash-sessions',cash,(req,res) => {
     const { opening_cents } = z.object({ opening_cents:cents }).parse(req.body);
     const savedId = transaction(db,() => {

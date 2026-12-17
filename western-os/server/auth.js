@@ -232,7 +232,7 @@ export function accessRouter(db) {
     for (const role of newRoles) insert.run(userId, role);
   };
   router.get('/users', (req,res) => {
-    const rows = db.prepare(`SELECT id,email,name,active,google_sub IS NOT NULL AS linked,last_login,created_at FROM users WHERE branch_id=? ORDER BY email`).all(req.user.branch_id);
+    const rows = db.prepare(`SELECT id,email,name,active,google_sub IS NOT NULL AS linked,last_login,created_at FROM users WHERE branch_id=? AND system_account=0 ORDER BY email`).all(req.user.branch_id);
     res.json(rows.map(row => ({ ...row, roles: userRoles(db, row.id) })));
   });
   router.get('/roles', (_req,res) => res.json({ roles: getRoles(), permissions: catalog }));
@@ -261,7 +261,7 @@ export function accessRouter(db) {
     const userId = pathId.parse(req.params.id);
     const value = z.object({ roles: assignment, active: z.boolean() }).parse(req.body);
     transaction(db, () => {
-      const target = found(db.prepare('SELECT id FROM users WHERE id=? AND branch_id=?').get(userId,req.user.branch_id));
+      const target = found(db.prepare('SELECT id FROM users WHERE id=? AND branch_id=? AND system_account=0').get(userId,req.user.branch_id));
       if (userRoles(db,target.id).includes('owner') && (!value.active || !value.roles.includes('owner'))) {
         const another = db.prepare(`SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
           WHERE u.active=1 AND u.google_sub IS NOT NULL AND r.role_id='owner' AND u.id<>? AND u.branch_id=?`).get(userId,req.user.branch_id);
@@ -277,7 +277,7 @@ export function accessRouter(db) {
   router.post('/users/:id/revoke-sessions', (req,res) => {
     const userId = pathId.parse(req.params.id);
     transaction(db, () => {
-      found(db.prepare('SELECT id FROM users WHERE id=? AND branch_id=?').get(userId,req.user.branch_id));
+      found(db.prepare('SELECT id FROM users WHERE id=? AND branch_id=? AND system_account=0').get(userId,req.user.branch_id));
       db.prepare('DELETE FROM sessions WHERE user_id=?').run(userId);
       audit(db,req.user,'revoke-sessions','user',userId);
     });

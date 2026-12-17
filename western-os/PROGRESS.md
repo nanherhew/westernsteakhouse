@@ -115,3 +115,11 @@ La carta del punto de venta presenta cada platillo como una tarjeta con nombre y
 El mapa de domicilio usa OpenStreetMap y permite arrastrar el pin, tocar el mapa o usar su centro. Las coordenadas se guardan como enlace de Google Maps y se verificó el QR exacto enviado a una Point simulada. La entrega también se puede registrar con los datos manuales.
 
 Se verificaron 22 pruebas de Node.js, el recorrido de los tres canales, el cambio de posición de una mesa, la confirmación de varios clientes y la captura móvil con Chromium en ocho resoluciones.
+
+## Cierre de pedidos al terminar el día
+
+El servidor revisa los pedidos abiertos al arrancar y cada minuto. Después de medianoche en la zona configurada, cierra los pedidos pendientes de días anteriores antes de las 10:30 p. m. y registra solo el saldo faltante con el método previsto. Si el turno de caja del pedido ya terminó, muestra el saldo en **Regularizaciones de pedidos**, con la fecha original. El ajuste se registra en Western OS y no envía un cobro a la terminal.
+
+Al abrir **Caja**, los pedidos desde las 10:30 p. m. y los casos dudosos solicitan revisión. Se puede confirmar su cierre, corregir el método de pago o dejarlos abiertos. Los pedidos aplazados siguen disponibles en **Revisar cierres** y se vuelven a preguntar al día siguiente si continúan abiertos. Las solicitudes en línea sin aceptar, los saldos con método desconocido y los importes cobrados que superan el total se muestran como casos dudosos.
+
+Pasaron 24 pruebas de Node.js y el recorrido en Chromium de ocho resoluciones. Se verificaron el corte por hora local, los abonos sin duplicados, la regularización de días anteriores, la separación del corte físico y la confirmación desde el teléfono. Las pruebas usaron una base aislada.

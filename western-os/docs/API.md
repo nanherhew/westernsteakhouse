@@ -23,6 +23,7 @@ Todas las rutas API responden JSON y utilizan la sucursal de la sesión. Para mu
 | `POST /api/orders/:id/print` | Envía una copia de la comanda a la Point configurada. Requiere un UUID en `request_id` y un pedido aceptado o posterior que siga vigente. Si ya hay una impresión en espera, devuelve 409. |
 | `GET /api/kitchen`; `PATCH /api/kitchen/:id/state` | Comandas sin saldos ni pagos, transiciones de preparación e historial de cambios con motivo, fecha y autor. |
 | `POST /api/orders/:id/payments`; `GET/POST /api/cash-sessions`; `POST /api/cash-sessions/:id/close` | Pagos idempotentes, apertura y cierre de caja. |
+| `GET /api/cash-sessions/order-review`; `PATCH /api/cash-sessions/order-review/:id` | Caja lista pedidos de días anteriores que requieren revisión. Envía `decision` con `close` o `leave-open`, `version`, `expected_due_cents` y `method` cuando se elija el método de pago. |
 | `GET/POST /api/customers`; `GET/PATCH /api/customers/:id`; `POST /api/customers/:id/anonymize` | Directorio, consentimiento e historial de cliente. |
 | `GET /api/customers/lookup`; `POST /api/orders/:id/customer` | Búsqueda por teléfono y vinculación explícita con el pedido. |
 | `GET /api/loyalty`; `POST /api/loyalty/rule`, `/api/loyalty/rewards`, `/api/loyalty/identify` | Reglas, recompensas e identificación del QR. |
