@@ -123,3 +123,11 @@ El servidor revisa los pedidos abiertos al arrancar y cada minuto. Después de m
 Al abrir **Caja**, los pedidos desde las 10:30 p. m. y los casos dudosos solicitan revisión. Se puede confirmar su cierre, corregir el método de pago o dejarlos abiertos. Los pedidos aplazados siguen disponibles en **Revisar cierres** y se vuelven a preguntar al día siguiente si continúan abiertos. Las solicitudes en línea sin aceptar, los saldos con método desconocido y los importes cobrados que superan el total se muestran como casos dudosos.
 
 Pasaron 24 pruebas de Node.js y el recorrido en Chromium de ocho resoluciones. Se verificaron el corte por hora local, los abonos sin duplicados, la regularización de días anteriores, la separación del corte físico y la confirmación desde el teléfono. Las pruebas usaron una base aislada.
+
+## Carta 2027 y fotos en el Punto de venta
+
+La sección **La Carta** de la página principal muestra las dos láminas del tríptico 2027 con opción de ampliarlas y abrirlas a tamaño completo. Se publicaron las láminas originales en WebP. Los importes del Punto de venta conservan su configuración en el catálogo.
+
+Las tarjetas de platillos usan las imágenes compartidas por Western Steak House. Cada tipo de refresco y cerveza del catálogo tiene una foto de producto con fondo blanco que aparece al elegir su variante. Se mantuvieron las cuatro fotos de los cortes individuales. Los enlaces de las fotografías de catálogo están en `public/menu-photos/creditos.txt`.
+
+Pasaron 24 pruebas de Node.js y el recorrido en Chromium de ocho resoluciones. Se comprobó la ampliación del tríptico, las 19 rutas de fotos de las bebidas y el cambio de imagen al elegir una variante y editarla desde el resumen del pedido.

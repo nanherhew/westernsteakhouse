@@ -176,13 +176,21 @@ export function newOrderWizard(ctx,{products,tables,zones,staff,tableId}) {
     const picker=orderPicker([product],restored?[restored]:[]);
     const diners=Math.max(draft.diners,assigned);
     const dinerOptions=[['',dinerLabel(null)],...Array.from({length:diners},(_,position)=>[position+1,dinerLabel(position+1)])];
-    const fields='<div class="full wizard-dish-frame">'+photo(orderPhoto(product))+'</div>'+
+    const initialVariant=product.variants?.find(row=>row.id===restored?.variant_id);
+    const fields='<div class="full wizard-dish-frame">'+photo(orderPhoto(product,initialVariant))+'</div>'+
       '<div class="full wizard-dish-fields" data-lines><div class="input-line">'+
       picker.render(restored??{product_id:product.id},{fixedProduct:true})+'</div></div>'+
       (diners?field('diner_number','Asignar a',old?.item.diner_number??assigned,{list:dinerOptions,full:true}):'');
     const host=show(product.name,formMarkup(fields,old?'Actualizar platillo':'Agregar al pedido'),
       old?showReview:()=>showCatalog(fromReview,assigned));
     picker.wire(host);
+    const variant=host.querySelector('select[name="variant_id"]');
+    if (variant) {
+      const image=host.querySelector('.wizard-dish-frame img');
+      variant.addEventListener('change',()=>{
+        image.src=orderPhoto(product,product.variants.find(row=>row.id===Number(variant.value)));
+      });
+    }
     submit(host.querySelector('form'),form=>{
       const values=parsed(form);
       const line=draftLine(product,values);

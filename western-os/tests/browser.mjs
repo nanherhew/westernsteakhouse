@@ -37,6 +37,16 @@ try{
   assert.equal(loaded.status(),200);
   await page.locator('h1').waitFor();
   assert.equal(await page.locator('.brand img').evaluate(img=>img.complete&&img.naturalWidth>0),true);
+  await page.setViewportSize({width:390,height:844});
+  const firstMenu=page.getByRole('button',{name:'Ampliar cortes y antojos'});
+  await firstMenu.click();
+  const menuDialog=page.getByRole('dialog',{name:'Carta ampliada'});
+  assert.equal(await menuDialog.locator('img').evaluate(async img=>{await img.decode();return img.naturalWidth;}),3000);
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab',{name:'PARA COMPARTIR Y BEBIDAS'}).click();
+  const secondMenu=page.getByRole('button',{name:'Ampliar para compartir y bebidas'});
+  assert.equal(await secondMenu.locator('img').evaluate(async img=>{await img.decode();return img.naturalWidth;}),3000);
+  assert.ok(await secondMenu.evaluate(element=>element.getBoundingClientRect().right<=innerWidth));
   await page.goto(app.origin+'/admin');
   assert.equal(new URL(page.url()).pathname,'/login');
   assert.match(await page.locator('h1').textContent(),/Iniciar sesión/);
@@ -396,6 +406,28 @@ try{
   await admin.keyboard.press('Escape');
   await dialog.waitFor({state:'hidden'});
   console.log('Caja revisa pedidos atrasados en teléfono y permite dejarlos abiertos o confirmar su cierre.');
+
+  await startOrder();
+  await dialog.getByRole('button',{name:/^Recoger/}).click();
+  await pickDish('Refrescos');
+  const dishImage=dialog.locator('.wizard-dish-frame img');
+  const chooseDrink=label=>dialog.getByRole('combobox',{name:'Variante'}).selectOption({label});
+  await chooseDrink('Coca-Cola Light · $35.00');
+  assert.equal(await dishImage.getAttribute('src'),'/menu-photos/bebidas/coca-cola-light.webp');
+  assert.ok(await dishImage.evaluate(async img=>{await img.decode();return img.naturalWidth>0;}));
+  await chooseDrink('Topo Chico naranja · $45.00');
+  assert.equal(await dishImage.getAttribute('src'),'/menu-photos/bebidas/topo-chico-naranja.webp');
+  await addDish();
+  await dialog.getByRole('button',{name:'Agregar algo más'}).click();
+  await pickDish('Cervezas');
+  await chooseDrink('Indio Agave 355 ml · $60.00');
+  assert.equal(await dishImage.getAttribute('src'),'/menu-photos/bebidas/indio-agave.webp');
+  assert.ok(await dishImage.evaluate(async img=>{await img.decode();return img.naturalWidth>0;}));
+  await addDish();
+  await dialog.getByText('Total estimado $105.00',{exact:true}).waitFor();
+  await dialog.getByRole('button',{name:'Editar',exact:true}).last().click();
+  assert.equal(await dishImage.getAttribute('src'),'/menu-photos/bebidas/indio-agave.webp');
+  console.log('Tríptico y fotos por variante de refresco y cerveza verificados en Chromium.');
   assert.deepEqual(failures,[]);
 }finally{
   await browser?.close();
