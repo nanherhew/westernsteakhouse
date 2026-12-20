@@ -1,9 +1,9 @@
-import { $,button,empty,esc,field,formMarkup,icon,money,notify,options,parsed,saleOptions,showDialog,submit } from './ui.js';
+import { $,button,empty,esc,field,formMarkup,icon,money,notify,options,parsed,saleOptions,showDialog,submit,toCents } from './ui.js';
 import { dinerLabel,groupOrderItems,maxDiners } from '../order-diners.js';
 import { googleMapsPin } from '../order-location.js';
 import { wingType,wingVariant } from '../wing-options.js';
 import { deliveryPin } from './delivery-pin.js';
-import { orderPhoto } from './order-photos.js';
+import { orderPhoto,orderPhotoFallback } from './order-photos.js';
 import { orderPicker,readOrderLines } from './order-picker.js';
 import { orderTablePlan,tableAreas,tablesInArea } from './table-plan.js';
 
@@ -15,7 +15,19 @@ const channels = [
 const methods=[['cash','Efectivo'],['card','Tarjeta'],['transfer','Transferencia']];
 const choose=[['','Seleccionar…']];
 const searchKey=value=>value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
-const photo=(url)=>'<img src="'+esc(url)+'" alt="" loading="lazy" decoding="async">';
+const photo=url=>'<img src="'+esc(url)+'" alt="" decoding="async">';
+const shownAdjustment=value=>value>0?'+'+money(value):'−'+money(-value);
+const readDelivery=form=>parsed(form,{number:['delivery_zone_id'],cash:['delivery_fee_adjustment_cents']});
+
+function watchPhotos(host) {
+  for (const image of host.querySelectorAll('img')) {
+    const fallback = ()=>{
+      if (image.getAttribute('src')!==orderPhotoFallback) image.src=orderPhotoFallback;
+    };
+    image.addEventListener('error',fallback);
+    if (image.complete && !image.naturalWidth) fallback();
+  }
+}
 
 function draftLine(product,fields) {
   const [item]=readOrderLines([fields]);
@@ -71,6 +83,7 @@ export function newOrderWizard(ctx,{products,tables,zones,staff,tableId}) {
     const host=show('Tipo de pedido','<div class="order-type-grid">'+channels.map(([id,title,image,description,glyph])=>
       '<button type="button" class="order-type" data-channel="'+id+'">'+photo('/menu-photos/'+image+'.webp')+
       '<span class="order-type-text">'+icon(glyph)+'<strong>'+title+'</strong><small>'+description+'</small></span></button>').join('')+'</div>');
+    watchPhotos(host);
     host.querySelectorAll('[data-channel]').forEach(control=>control.onclick=()=>{
       draft.channel=control.dataset.channel;
       if (draft.channel!=='dine-in') draft.table=null;
@@ -119,6 +132,10 @@ export function newOrderWizard(ctx,{products,tables,zones,staff,tableId}) {
     const fields=field('delivery_zone_id','Zona de entrega',data.delivery_zone_id,{required:true,full:true,list:[
       ...choose,...zones.map(row=>[row.id,row.name+' · '+money(row.fee_cents)])
     ]})+
+      field('delivery_fee_adjustment_cents','Ajuste de envío (MXN)',data.delivery_fee_adjustment_cents===undefined?'':data.delivery_fee_adjustment_cents/100,
+        {type:'number',step:.01,max:1_000_000,full:true,placeholder:'0.00'})+
+      '<p class="full secondary wizard-instruction">Usa un importe positivo para sumar o negativo para restar.</p>'+
+      '<p class="full secondary wizard-instruction" data-fee-preview aria-live="polite"></p>'+
       field('address','Calle y número',data.address,{required:true,full:true})+
       field('contact_name','Nombre del cliente',data.contact_name)+field('phone','Teléfono',data.phone,{type:'tel'})+
       field('delivery_reference','Referencias de entrega',data.delivery_reference,{full:true,placeholder:'Entre calles, portón o número interior'})+
@@ -126,11 +143,28 @@ export function newOrderWizard(ctx,{products,tables,zones,staff,tableId}) {
         field('delivery_map_url','Enlace de Google Maps (opcional)',data.delivery_map_url,{type:'url',full:true}));
     const host=show('Datos de entrega',(!zones.length?'<p class="wizard-instruction">Configura una zona de entrega con tarifa para guardar el pedido.</p>':'')+
       formMarkup(fields,'Ver platillos'),()=>{
-        draft.delivery={...draft.delivery,...parsed(host.querySelector('form'))};
         if (fromReview) showReview();
-        else showMap();
+        else {
+          draft.delivery={...data,...readDelivery(host.querySelector('form'))};
+          showMap();
+        }
       });
-    submit(host.querySelector('form'),form=>parsed(form,{number:['delivery_zone_id']}),values=>{
+    const form=host.querySelector('form');
+    const controls=form.elements;
+    const zoneControl=controls.delivery_zone_id;
+    const adjustment=controls.delivery_fee_adjustment_cents;
+    function previewFee() {
+      const zone=zones.find(row=>row.id===Number(zoneControl.value));
+      adjustment.min=zone ? -zone.fee_cents/100 : '';
+      adjustment.max=zone ? (100_000_000-zone.fee_cents)/100 : 1_000_000;
+      const preview=host.querySelector('[data-fee-preview]');
+      const fee=(zone?.fee_cents??0)+toCents(adjustment.value);
+      preview.textContent=zone && fee>=0 ? 'Tarifa de colonia '+money(zone.fee_cents)+' · Envío del pedido '+money(fee) : '';
+    }
+    zoneControl.addEventListener('change',previewFee);
+    adjustment.addEventListener('input',previewFee);
+    previewFee();
+    submit(form,readDelivery,values=>{
       draft.delivery={...data,...values};
       if (fromReview) showReview();
       else showCatalog();
@@ -158,6 +192,7 @@ export function newOrderWizard(ctx,{products,tables,zones,staff,tableId}) {
         return '<button type="button" class="dish-card" data-dish="'+row.id+'"'+(available?'':' disabled')+'>'+
           photo(orderPhoto(row))+'<span><strong>'+esc(row.name)+'</strong>'+(available?'':'<small>Agotado</small>')+'</span></button>';
       }).join('')+'</div>':empty('No encontramos platillos','Prueba con otra categoría o nombre.','search');
+      watchPhotos(catalog);
     }
     host.querySelector('[name=dish_search]').oninput=event=>{search=event.target.value;draw();};
     host.querySelector('[data-pick-category]').onchange=event=>{category=event.target.value;draw();};
@@ -184,6 +219,7 @@ export function newOrderWizard(ctx,{products,tables,zones,staff,tableId}) {
     const host=show(product.name,formMarkup(fields,old?'Actualizar platillo':'Agregar al pedido'),
       old?showReview:()=>showCatalog(fromReview,assigned));
     picker.wire(host);
+    watchPhotos(host);
     const variant=host.querySelector('select[name="variant_id"]');
     if (variant) {
       const image=host.querySelector('.wizard-dish-frame img');
@@ -205,7 +241,9 @@ export function newOrderWizard(ctx,{products,tables,zones,staff,tableId}) {
 
   function showReview() {
     const zone=draft.channel==='delivery'?zones.find(row=>row.id===draft.delivery.delivery_zone_id):null;
-    const total=draft.items.reduce((sum,row)=>sum+row.price_cents*row.item.quantity,zone?.fee_cents??0);
+    const adjustment=zone?(draft.delivery.delivery_fee_adjustment_cents??0):0;
+    const fee=(zone?.fee_cents??0)+adjustment;
+    const total=draft.items.reduce((sum,row)=>sum+row.price_cents*row.item.quantity,fee);
     const beforeReview=()=>showCatalog();
     const grouped=groupOrderItems(draft.items.map((row,index)=>({...row,index,diner_number:row.item.diner_number})));
     const list=grouped.map(([diner,items])=>'<section class="wizard-review-group">'+
@@ -223,7 +261,7 @@ export function newOrderWizard(ctx,{products,tables,zones,staff,tableId}) {
     const fields='<div class="full">'+(list||empty('El pedido está vacío','Agrega al menos un platillo.','utensils'))+
         '<div class="tools wizard-review-tools">'+button('Agregar algo más','data-more','','plus')+
         (draft.items.length&&draft.diners<maxDiners?button('Agregar para otro cliente','data-other','','users'):'')+'</div>'+
-        '<div class="wizard-total">'+(zone?'<span>Envío '+money(zone.fee_cents)+'</span>':'')+
+        '<div class="wizard-total">'+(zone?'<span>Envío '+money(fee)+(adjustment?' ('+shownAdjustment(adjustment)+')':'')+'</span>':'')+
         '<strong>Total estimado '+money(total)+'</strong></div></div>'+customer+
       field('method','Método previsto',draft.general.method,{list:methods,required:true})+
       field('attendant_id','Mesero',draft.general.attendant_id,{list:[['','Sin asignar'],...staff.map(row=>[row.id,row.name])]})+
@@ -255,6 +293,7 @@ export function newOrderWizard(ctx,{products,tables,zones,staff,tableId}) {
       saveReviewDraft();
       const delivery=draft.channel==='delivery'?draft.delivery:{};
       const payload={...draft.general,...delivery,channel:draft.channel,table_id:draft.table?.id??null,
+        expected_delivery_fee_cents:zone?.fee_cents,
         delivery_map_url:draft.channel==='delivery'&&draft.point?googleMapsPin(...draft.point):delivery.delivery_map_url,
         items:draft.items.map(row=>row.item)};
       const key=JSON.stringify(payload);

@@ -8,7 +8,9 @@
 6. Registra o acepta el pedido en **Punto de venta**. En **Cocina**, inicia la preparación para registrar el consumo y marca la comanda lista cuando corresponda. Abre caja para registrar pagos. Después de marcar el pedido entregado y liquidarlo, cierra el pedido.
 7. Gestiona los pedidos web desde el POS, las reservaciones desde **Reservaciones** y los formularios desde **Consultas**. La mesa se verifica por capacidad y bloque de dos horas al confirmar una reservación.
 
-El ticket del navegador documenta la venta interna. La impresión depende de la impresora configurada y del diálogo de impresión del sistema.
+Al capturar un pedido a domicilio, elige la colonia y revisa su tarifa. En **Ajuste de envío (MXN)** escribe un importe positivo para sumar o uno negativo para restar. El resumen muestra el costo final de envío y el total. Puedes cambiar la tarifa general de una colonia en **Configuración → Zonas de entrega**.
+
+Una Point configurada recibe la comanda al aceptar un pedido y el ticket de venta al marcarlo **Listo**. El ticket indica las cantidades, los precios unitarios y por partida, el subtotal, el envío y el total. Abre el detalle del pedido para usar **Imprimir comanda** o **Imprimir ticket**. El ticket está disponible desde que el pedido queda listo.
 
 ## Tickets y lealtad
 

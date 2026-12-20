@@ -80,18 +80,22 @@ test('entrega, variante y mesero atraviesan el pedido, la comanda y la impresió
   assert.equal(zones.length,76);
   assert.equal(zones.filter(row=>row.distance_m!==null).length,72);
   const free=zones.find(row=>row.name==='El Encanto');
-  const unset=zones.find(row=>row.name==='Valle Azul');
+  const estimated=zones.find(row=>row.name==='Valle Azul');
   assert.equal(free.fee_cents,0);
-  assert.equal(unset.fee_cents,null);
-  assert.equal(menu.body.zones.length,8);
+  assert.equal(estimated.distance_m,null);
+  assert.equal(estimated.distance_reference_m,5900);
+  assert.equal(estimated.fee_cents,5500);
+  assert.equal(zones.find(row=>row.name==='General Francisco Villa').fee_cents,15500);
+  assert.ok(zones.every(row=>row.active && row.fee_cents!==null));
+  assert.equal(menu.body.zones.length,76);
   assert.ok(menu.body.zones.some(row=>row.id===free.id));
-  assert.ok(!menu.body.zones.some(row=>row.id===unset.id));
+  assert.ok(menu.body.zones.some(row=>row.id===estimated.id));
   const input={request_id:randomUUID(),channel:'delivery',delivery_zone_id:free.id,address:'Domicilio ficticio',
     contact_name:'Cliente de prueba',phone:'993 111 2222',method:'cash',
     items:[{product_id:product.body.id,variant_id:variants[0].id,quantity:2}]};
   const publicOrder=data=>app.request('/api/public/orders',{method:'POST',data});
   assert.equal((await publicOrder({...input,items:[{product_id:product.body.id,quantity:2}]})).status,409);
-  assert.equal((await publicOrder({...input,delivery_zone_id:unset.id})).status,404);
+  assert.equal((await publicOrder({...input,delivery_fee_adjustment_cents:100})).status,422);
   assert.equal((await publicOrder({...input,attendant_id:staff.body.id})).status,422);
   const order=await publicOrder(input);
   assert.equal(order.status,201);
@@ -111,6 +115,18 @@ test('entrega, variante y mesero atraviesan el pedido, la comanda y la impresió
   assert.equal((await call(path)).body.total_cents,8200);
   const repriced=await publicOrder({...input,request_id:randomUUID()});
   assert.equal(repriced.body.total_cents,10700);
+  const pos={...input,request_id:randomUUID(),expected_delivery_fee_cents:2500};
+  assert.equal((await call('/orders','POST',{...pos,expected_delivery_fee_cents:0})).status,409);
+  assert.equal((await call('/orders','POST',{...pos,delivery_fee_adjustment_cents:-2501})).status,422);
+  const reduced=await call('/orders','POST',{...pos,delivery_fee_adjustment_cents:-2500});
+  assert.equal(reduced.status,201);
+  assert.equal(reduced.body.total_cents,8200);
+  const adjusted=await call('/orders','POST',{...pos,request_id:randomUUID(),delivery_fee_adjustment_cents:800});
+  assert.equal(adjusted.body.total_cents,11500);
+  const adjustedDetail=await call('/orders/'+adjusted.body.id);
+  assert.equal(adjustedDetail.body.delivery_fee_adjustment_cents,800);
+  assert.equal(adjustedDetail.body.fee_cents,3300);
+  assert.equal((await call('/delivery-zones')).body.find(row=>row.id===free.id).fee_cents,2500);
   assert.equal((await call('/products/'+product.body.id,'PATCH',{...base,variants:[],version:1})).status,200);
   assert.equal((await call('/kitchen/'+order.body.id+'/state','PATCH',{version:3,state:'preparing'})).status,200);
   assert.equal((await call('/inventory')).body[0].stock,200);

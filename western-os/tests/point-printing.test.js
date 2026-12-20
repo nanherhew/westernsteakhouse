@@ -30,7 +30,7 @@ async function orderFixture(app,overrides={}) {
     id:order.body.id,productId:product.id,
     detail:() => owner.call(path),
     transition:(state,version=1,reason='') => owner.call(path+'/state','PATCH',{ state,version,reason }),
-    print:(requestId=randomUUID()) => owner.call(path+'/print','POST',{ request_id:requestId }),
+    print:(requestId=randomUUID(),kind='comanda') => owner.call(path+'/print','POST',{ request_id:requestId,kind }),
     anotherOrder:items => owner.call('/orders','POST',{ request_id:randomUUID(),channel:'pickup',method:'cash',items })
   };
 }
@@ -158,7 +158,7 @@ test('editar una comanda en preparación conserva el precio, ajusta existencias 
   assert.equal(app.db.prepare('SELECT COUNT(*) AS count FROM point_print_jobs').get().count,2);
 });
 
-test('Imprimir ticket reenvía la comanda a la Point sin duplicar una solicitud',async t=>{
+test('Imprimir comanda envía una copia a la Point sin duplicar una solicitud',async t=>{
   const app=await harness(printerConfig);
   t.after(app.close);
   const {call}=await app.login();
@@ -208,6 +208,48 @@ test('Imprimir ticket reenvía la comanda a la Point sin duplicar una solicitud'
   assert.equal(detail.state,'accepted');
   assert.equal(detail.version,2);
   assert.equal(app.db.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='reprint'").get().count,1);
+});
+
+test('Listo imprime el ticket de venta con importes y mantiene independiente la comanda',async t=>{
+  const app=await harness(printerConfig);
+  t.after(app.close);
+  const {call}=await app.login();
+  const {body:zone}=await call('/delivery-zones','POST',{name:'Zona para ticket',fee_cents:3500});
+  const order=await orderFixture(app,{channel:'delivery',table_id:null,delivery_zone_id:zone.id,delivery_fee_adjustment_cents:-500});
+  assert.equal((await order.transition('accepted')).status,200);
+  assert.equal((await order.print(undefined,'ticket')).status,409);
+  const kitchen='/kitchen/'+order.id+'/state';
+  assert.equal((await call(kitchen,'PATCH',{version:2,state:'preparing'})).status,200);
+  const ready=await Promise.all([call(kitchen,'PATCH',{version:3,state:'ready'}),order.transition('ready',3)]);
+  assert.deepEqual(ready.map(result=>result.status).sort(),[200,409]);
+  const pending=await order.detail();
+  assert.equal(pending.body.point_print,'pending');
+  assert.equal(pending.body.ticket_print,'pending');
+  assert.equal(pending.body.can_ticket_print,true);
+  assert.deepEqual(app.db.prepare('SELECT document_kind,revision FROM point_print_jobs ORDER BY id').all().map(row=>Object.values(row)),[
+    ['comanda',0],['ticket',0]
+  ]);
+  const sent=[];
+  const fetchPoint=async(url,options)=>{
+    if (url.includes('/list?')) return terminalList();
+    if (url.endsWith('/actions')) {
+      sent.push(JSON.parse(options.body).content);
+      return reply({id:'sale-'+sent.length,status:'created'},201);
+    }
+    return reply({status:'processed'});
+  };
+  const now=Date.now();
+  for (const offset of [0,2000,2050,4050]) await processPointPrint(app.db,app.config.pointPrinter,{now:now+offset,fetchPoint});
+  assert.equal(sent.length,2);
+  assert.match(sent[0],/Comanda #\d+.*2 x Taco de bistec/);
+  assert.doesNotMatch(sent[0],/\$26\.00|TOTAL/);
+  assert.match(sent[1],/Ticket #\d+.*2 x Taco de bistec.*\$26\.00 c\/u = \$52\.00.*Subtotal: \$52\.00.*Envío: \$30\.00.*TOTAL: \$82\.00/);
+  assert.equal((await order.detail()).body.ticket_print,'printed');
+  const request=randomUUID();
+  assert.equal((await order.print(request,'ticket')).status,202);
+  assert.equal((await order.print(request,'ticket')).status,200);
+  assert.equal((await order.print(request,'comanda')).status,409);
+  assert.equal((await order.detail()).body.point_print,'printed');
 });
 
 test('los clientes de un mismo folio se conservan al editar y se distinguen en Cocina y en la Point',async t=>{

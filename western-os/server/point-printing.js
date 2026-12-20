@@ -12,6 +12,9 @@ const lineBreak = '{br}';
 const legacyContactPlaceholder = '{contact}';
 const contactPlaceholder = '{contact-details}';
 const section = label => '--------------------------------'+lineBreak+'{b}'+label+'{/b}'+lineBreak;
+const currency = new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'});
+const money = cents => currency.format(cents/100);
+export const printKinds = ['comanda','ticket'];
 
 function printable(value) {
   return String(value ?? '').replaceAll('{','(').replaceAll('}',')').replace(/[\s\p{Cc}]+/gu,' ').trim();
@@ -39,7 +42,8 @@ function contactLines(order,legacy=false) {
   return lines && !legacy ? section(order.channel==='delivery'?'ENTREGA':'DATOS DEL CLIENTE')+lines : lines;
 }
 
-function ticketParts(db,order,zone,{ updated,reprint }) {
+function printParts(db,order,zone,{ kind,updated,reprint }) {
+  const receipt = kind==='ticket';
   const clock = new Intl.DateTimeFormat('es-MX',{ hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:zone });
   const time = value => clock.format(new Date(value.replace(' ','T')+'Z'));
   const acceptance = db.prepare(`SELECT h.created_at,u.name FROM order_history h LEFT JOIN users u ON u.id=h.user_id
@@ -51,16 +55,16 @@ function ticketParts(db,order,zone,{ updated,reprint }) {
   const editor = printable(edit?.editor_name);
   const header = [
     '{center}{b}WESTERN STEAK HOUSE{/b}{/center}',
-    '{center}{w}Comanda #' + order.id + '{/w}{/center}',
+    '{center}{w}' + (receipt?'Ticket':'Comanda') + ' #' + order.id + '{/w}{/center}',
     '{center}{b}'+channels[order.channel]+'{/b}{/center}',
     reprint ? '{b}REIMPRESIÓN{/b}' : '',
-    edit ? '{b}COMANDA ACTUALIZADA{/b}' : '',
+    edit ? (receipt?'{b}TICKET ACTUALIZADO{/b}':'{b}COMANDA ACTUALIZADA{/b}') : '',
     acceptance ? 'Aceptado a las ' + time(acceptance.created_at) + (acceptedBy ? ' / ' + acceptedBy : '') : '',
     edit ? 'Cambio a las ' + time(edit.edited_at) + (editor ? ' / ' + editor : '') : '',
     edit ? 'Motivo: ' + printable(edit.reason) : '',
     attendant && attendant!==acceptedBy ? 'Mesero: ' + attendant : ''
   ].filter(Boolean).join(lineBreak) + lineBreak;
-  const items = db.prepare('SELECT name,quantity,notes,diner_number FROM order_items WHERE order_id=? ORDER BY id').all(order.id);
+  const items = db.prepare('SELECT name,quantity,price_cents,notes,diner_number FROM order_items WHERE order_id=? ORDER BY id').all(order.id);
   const separated = items.some(item=>item.diner_number!==null);
 
   const parts = [];
@@ -68,14 +72,18 @@ function ticketParts(db,order,zone,{ updated,reprint }) {
   // Leave room for the part label in long orders.
   const itemsHeading = section('PLATILLOS');
   const bodyLimit = 4096 - header.length - itemsHeading.length - 32;
+  let subtotal = 0;
   for (const [number,group] of groupOrderItems(items)) {
     const heading = separated ? '{b}'+dinerLabel(number).toUpperCase()+'{/b}'+lineBreak : '';
     let prefix = heading;
     for (const item of group) {
+      const lineTotal = item.quantity*item.price_cents;
+      subtotal += lineTotal;
       const block = '{b}' + item.quantity + ' x ' + printable(item.name) + '{/b}' + lineBreak +
+        (receipt ? '  '+money(item.price_cents)+' c/u = '+money(lineTotal)+lineBreak : '') +
         (item.notes ? '  Nota: ' + printable(item.notes) + lineBreak : '');
       if (body && body.length + prefix.length + block.length > bodyLimit) {
-        parts.push(body);
+        parts.push({ items:body,footer:'' });
         body = '';
         prefix = heading;
       }
@@ -83,37 +91,39 @@ function ticketParts(db,order,zone,{ updated,reprint }) {
       prefix = '';
     }
   }
+  const amounts = receipt ? section('IMPORTES')+'Subtotal: '+money(subtotal)+lineBreak+
+    (order.channel==='delivery'?'Envío: '+money(order.fee_cents)+lineBreak:'')+
+    '{b}TOTAL: '+money(order.total_cents)+'{/b}'+lineBreak : '';
   const contact = contactLines(order);
-  if (body.length + contact.length > bodyLimit) {
-    parts.push(body);
+  if (body && body.length + amounts.length + contact.length > bodyLimit) {
+    parts.push({ items:body,footer:'' });
     body = '';
   }
   // Keep contact information in the order record and read it before sending the last part.
-  parts.push(body + (contact ? contactPlaceholder : ''));
-  return parts.map((part,index) => header +
+  parts.push({ items:body,footer:amounts + (contact ? contactPlaceholder : '') });
+  return parts.map(({items,footer},index) => header +
     (parts.length > 1 ? 'Parte ' + (index + 1) + '/' + parts.length + lineBreak : '') +
-    (part===contactPlaceholder?'':itemsHeading) +
-    part);
+    (items?itemsHeading:'') + items + footer);
 }
 
 export const hasPointPrinter = (config,order) => Boolean(config.pointPrinter && order.branch_id===1);
 
-export function enqueuePointPrint(db,config,order,{ updated=false,requestId }={}) {
+export function enqueuePointPrint(db,config,order,{ kind='comanda',updated=false,requestId }={}) {
   if (!hasPointPrinter(config,order)) return;
   const now = Date.now();
-  const { last_part,revision } = db.prepare(`SELECT COALESCE(MAX(part),0) AS last_part,COALESCE(MAX(revision),-1)+1 AS revision
-    FROM point_print_jobs WHERE order_id=?`).get(order.id);
-  const save = db.prepare(`INSERT INTO point_print_jobs(order_id,part,printer_suffix,content,request_key,next_attempt_at,expires_at,revision)
-    VALUES (?,?,?,?,?,?,?,?)`);
-  ticketParts(db,order,config.zone,{ updated,reprint:Boolean(requestId) }).forEach((content,index) => {
+  const { last_part,revision } = db.prepare(`SELECT COALESCE(MAX(part),0) AS last_part,
+    COALESCE(MAX(CASE WHEN document_kind=? THEN revision END),-1)+1 AS revision FROM point_print_jobs WHERE order_id=?`).get(kind,order.id);
+  const save = db.prepare(`INSERT INTO point_print_jobs(order_id,part,printer_suffix,content,request_key,next_attempt_at,expires_at,revision,document_kind)
+    VALUES (?,?,?,?,?,?,?,?,?)`);
+  printParts(db,order,config.zone,{ kind,updated,reprint:Boolean(requestId) }).forEach((content,index) => {
     const key = index===0 && requestId ? requestId : randomUUID();
-    save.run(order.id,last_part+index+1,config.pointPrinter.suffix,content,key,now,now+printWindow,revision);
+    save.run(order.id,last_part+index+1,config.pointPrinter.suffix,content,key,now,now+printWindow,revision,kind);
   });
 }
 
-export function pointPrintStatus(db,orderId) {
-  const states = db.prepare(`SELECT state,expires_at FROM point_print_jobs WHERE order_id=?
-    AND revision=(SELECT MAX(revision) FROM point_print_jobs WHERE order_id=?)`).all(orderId,orderId);
+export function pointPrintStatus(db,orderId,kind='comanda') {
+  const states = db.prepare(`SELECT state,expires_at FROM point_print_jobs WHERE order_id=? AND document_kind=?
+    AND revision=(SELECT MAX(revision) FROM point_print_jobs WHERE order_id=? AND document_kind=?)`).all(orderId,kind,orderId,kind);
   if (!states.length) return null;
   if (states.every(job => job.state === 'printed')) return 'printed';
   const now = Date.now();
@@ -161,8 +171,8 @@ export async function processPointPrint(db,printer,{ fetchPoint=fetch, now=Date.
   const change = (state,delay=0,action=job.action_id) => db.prepare(`UPDATE point_print_jobs
     SET state=?,next_attempt_at=?,action_id=? WHERE id=? AND next_attempt_at=?`).run(state,now+delay,action,job.id,lease);
   const wasCancelled = () => db.prepare(`SELECT state='cancelled' OR EXISTS (
-    SELECT 1 FROM point_print_jobs WHERE order_id=? AND revision>?
-  ) AS cancelled FROM orders WHERE id=?`).get(job.order_id,job.revision,job.order_id).cancelled;
+    SELECT 1 FROM point_print_jobs WHERE order_id=? AND document_kind=? AND revision>?
+  ) AS cancelled FROM orders WHERE id=?`).get(job.order_id,job.document_kind,job.revision,job.order_id).cancelled;
   const expired = now >= job.expires_at;
   try {
     if (job.action_id) {

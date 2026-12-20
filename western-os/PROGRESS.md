@@ -137,3 +137,11 @@ Pasaron 24 pruebas de Node.js y el recorrido en Chromium de ocho resoluciones. S
 Las tarjetas de **¿Qué te trajo al oeste?** muestran un corte New York, una hamburguesa doble y alitas. La sección **No lo pienses demasiado** incluye una foto de pizza junto al enlace de WhatsApp. Las cuatro imágenes parten de fotografías de la carta anterior y se retocaron con IA para recuperar detalle y extender sus fondos. Se sirvieron en WebP desde `assets/`.
 
 Se verificó que las cuatro fotos cargan y que los enlaces a la carta y WhatsApp siguen disponibles en seis anchos, de 320 a 1366 píxeles. Pasó el recorrido general de Chromium en ocho resoluciones.
+
+## Tarifas de entrega y documentos de Point
+
+La migración activa las 76 zonas del catálogo, conserva las tarifas configuradas y llena las pendientes según distancia. Las cuatro referencias aproximadas y los importes iniciales quedan en `docs/DELIVERY-ZONES.md`. Al crear un pedido a domicilio, el POS admite un ajuste positivo o negativo y muestra su efecto en el total. Solo ese pedido guarda la diferencia.
+
+Al aceptar se envía la comanda a la Point. Al marcar Listo se envía el ticket con cantidad, precio unitario, importe por partida, subtotal, envío y total. El detalle del pedido permite imprimir ambos documentos por separado y muestra el estado de cada uno. El selector carga las fotos locales de forma directa y reconoce nombres como «Tacos de bistec».
+
+Pasaron 25 pruebas de Node.js y el recorrido de Chromium en ocho resoluciones. La impresión se verificó con una Point simulada. Las 43 imágenes del selector coincidieron byte por byte con las servidas por AWS.

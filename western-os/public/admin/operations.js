@@ -9,11 +9,15 @@ import { editTablePlan } from './table-plan.js';
 import { cashDesk } from './cash-desk.js';
 
 const methods=[['cash','Efectivo'],['card','Tarjeta'],['transfer','Transferencia']];
-const pointPrintLabels={
-  pending:'Comanda en espera de impresión.',
-  printed:'Comanda impresa.',
-  failed:'No se confirmó la impresión de toda la comanda. Revisa la Point antes de volver a imprimir.',
-  cancelled:'La impresión de la comanda se canceló.'
+const printStatus=(status,kind)=>{
+  const title=kind==='comanda'?'Comanda':'Ticket';
+  const labels={
+    pending:title+' en espera de impresión.',
+    printed:title+(kind==='comanda'?' impresa.':' impreso.'),
+    failed:title+' sin impresión confirmada. Revisa la Point antes de volver a imprimir.',
+    cancelled:title+' con impresión cancelada.'
+  };
+  return status?'<p role="status"><strong>Point</strong> · '+esc(labels[status])+'</p>':'';
 };
 const noStockMessage='Inventario pendiente por datos incompletos en la receta.';
 const manualStockMessage='Esta partida requiere registrar el consumo en inventario manualmente.';
@@ -238,29 +242,34 @@ async function pos(ctx) {
       (step&&(row.state!=='delivered'||canPay&&unpaid===0)?button(step[1],'data-progress','primary'):'')+
       (canPay&&unpaid>0&&!['pending','cancelled','closed'].includes(row.state)?button('Registrar pago','data-pay','','banknote'):'')+
       (['pending','accepted','preparing','ready'].includes(row.state)&&row.paid_cents===0?button('Cancelar','data-cancel','danger'):'')+
-      (row.can_point_print?button('Imprimir ticket','data-print'+(row.point_print==='pending'?' disabled':''),'','receipt'):'');
+      (row.can_point_print?button('Imprimir comanda','data-print="comanda"'+(row.point_print==='pending'?' disabled':''),'','printer'):'')+
+      (row.can_ticket_print?button('Imprimir ticket','data-print="ticket"'+(row.ticket_print==='pending'?' disabled':''),'','receipt'):'');
+    const pendingPrint=[row.point_print,row.ticket_print].includes('pending');
     const host=showDialog('Pedido #'+id,'<p>'+esc(row.contact_name)+' '+esc(row.phone)+'</p><p>'+esc(row.address)+'</p>'+
       (location?'<p>'+esc(location)+'</p>':'')+
       (row.delivery_reference?'<p><strong>Referencias</strong> · '+esc(row.delivery_reference)+'</p>':'')+
       (mapUrl?'<p><a href="'+esc(mapUrl)+'" target="_blank" rel="noopener noreferrer">Abrir en Google Maps</a></p>':'')+
       '<p>'+esc(row.notes)+'</p>'+
       (row.attendant_name?'<p><strong>Mesero</strong> · '+esc(row.attendant_name)+'</p>':'')+
+      (row.channel==='delivery'?'<p><strong>Envío</strong> · '+money(row.fee_cents)+(row.delivery_fee_adjustment_cents?
+        ' · Tarifa de colonia '+money(row.fee_cents-row.delivery_fee_adjustment_cents)+' · Ajuste '+money(row.delivery_fee_adjustment_cents):'')+'</p>':'')+
       '<div class="result-grid">'+metric('Estado',labelState(row.state))+metric('Total',money(row.total_cents))+metric('Saldo',money(unpaid))+'</div>'+
       panel('Comanda',orderGroups(row.items,items=>table(['Platillo','Cantidad','Precio','Nota'],items.map(item=>[
         esc(item.name),item.quantity,money(item.price_cents),esc(item.notes)+(stockMessage(item)?'<p>'+esc(stockMessage(item))+'</p>':'')
       ]))))+orderEdits(row.edits)+
-      (row.point_print?'<p role="status"><strong>Point</strong> · '+esc(pointPrintLabels[row.point_print])+'</p>':'')+
+      printStatus(row.point_print,'comanda')+printStatus(row.ticket_print,'ticket')+
       (row.payments.length?panel('Pagos',table(['Método','Importe','Propina'],row.payments.map(payment=>[esc(labelState(payment.method)),money(payment.cents),money(payment.tip_cents)]))):'')+
       '<div class="tools">'+controls+
-      (row.point_print==='pending'?button('Actualizar impresión','data-refresh-print'):'')+'</div>');
+      (pendingPrint?button('Actualizar impresión','data-refresh-print'):'')+'</div>');
     const finish=()=>{$('#dialog').close();return ctx.reload();};
     on(host,'[data-edit-order]',()=>edit(row));
     on(host,'[data-progress]',()=>patchOrder(ctx,'/orders',row,step[0]).then(finish));
     on(host,'[data-cancel]',()=>dialogForm('Cancelar pedido',named('reason','Motivo'),form=>patchOrder(ctx,'/orders',row,'cancelled',parsed(form).reason),ctx.reload,'Confirmar cancelación'));
     on(host,'[data-print]',async control=>{
       control.disabled=true;
-      await post(ctx.api,'/orders/'+id+'/print',{request_id:crypto.randomUUID()});
-      notify('Ticket enviado a la cola de la Point');
+      const kind=control.dataset.print;
+      await post(ctx.api,'/orders/'+id+'/print',{request_id:crypto.randomUUID(),kind});
+      notify((kind==='comanda'?'Comanda enviada':'Ticket enviado')+' a la cola de la Point');
       if ($('#dialog').open && control.isConnected) await detail(id);
     });
     on(host,'[data-refresh-print]',()=>detail(id));
@@ -452,7 +461,8 @@ async function settings(ctx) {
     function drawZones() {
       const query=searchKey(filter.value.trim());
       host.innerHTML=table(['Zona','C. P.','Distancia','Tarifa','Estado','Acciones'],zones.filter(row=>searchKey(row.name+' '+row.postal_code).includes(query)).map(row=>[
-        esc(row.name),esc(row.postal_code),row.distance_m===null?'Por confirmar':numeric(row.distance_m)+' m',
+        esc(row.name),esc(row.postal_code),row.distance_m!==null?numeric(row.distance_m)+' m':
+          row.distance_reference_m===null?'Por confirmar':'Aprox. '+numeric(row.distance_reference_m)+' m',
         row.fee_cents===null?'Por definir':money(row.fee_cents),
         badge(row.active?(row.fee_cents===null?'Pendiente de tarifa':'Activa'):'Inactiva'),action('Editar','zone-edit',row.id)
       ]),'Sin zonas que coincidan');

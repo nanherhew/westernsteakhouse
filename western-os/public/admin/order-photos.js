@@ -8,7 +8,15 @@ const photographs=new Map([
   ['aguasfrescas','aguas-frescas'],['aguasnaturales','aguas-frescas'],['papasfritas','papas-fritas'],
   ['papasalafrancesa','papas-fritas']
 ]);
-const photoKey = name=>name.normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g,'');
+const photoWords = name=>(name??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+const photoKey = name=>photoWords(name).replaceAll(' ','');
+const dishFamilies = [
+  [/\bnew york\b/,'new-york'],[/\brib[ -]?eye\b/,'rib-eye'],[/\bcowboy\b/,'cowboy'],[/\bporter[ -]?house\b/,'porterhouse'],
+  [/\b(?:hamburguesas?|burgers?)\b/,'hamburguesas'],[/\bboneless\b/,'boneless'],[/\balitas?\b/,'alitas'],
+  [/\btako\s?n\s?madre\b/,'tako-nmadre'],[/\btacos?\b/,'tacos'],[/\bquesa[ -]?burguer\b/,'quesa-burguer'],[/\bques(?:as?|atacos?)\b/,'quesas'],
+  [/\bpizzas?\b/,'pizzas'],[/\bpapas? preparadas?\b/,'papa-preparada'],[/\bpapas? (?:fritas?|a la francesa)\b/,'papas-fritas'],
+  [/\baguas? frescas?\b/,'aguas-frescas']
+];
 
 const drinkPhotos = new Map([
   ['cocacolalight','coca-cola-light'],['cocacola','coca-cola'],['sprite','sprite'],['pepsi','pepsi'],
@@ -23,6 +31,7 @@ const drinkPhotos = new Map([
 ]);
 const drinkKey = name=>photoKey(name).replace(/\d+ml$/,'');
 const drinkGroups = new Set(['refrescos','refresco','cervezas','cerveza','bebidas']);
+export const orderPhotoFallback = '/menu-photos/restaurante.webp';
 
 export function orderPhoto(product,variant) {
   const name = photoKey(product.name);
@@ -31,5 +40,8 @@ export function orderPhoto(product,variant) {
   const drink = selectedDrink || drinkPhotos.get(drinkKey(product.name));
   if (drink) return '/menu-photos/bebidas/'+drink+'.webp';
   const variantPhoto = ['quesas','lasquesas'].includes(name) && variant && photoKey(variant.name)==='quesaburguer' ? 'quesa-burguer' : null;
-  return '/menu-photos/'+(variantPhoto??photographs.get(name)??photographs.get(category)??'restaurante')+'.webp';
+  const words = photoWords(product.name);
+  const family = dishFamilies.find(([pattern])=>words.search(pattern)===0)??dishFamilies.find(([pattern])=>pattern.test(words));
+  const image = variantPhoto??photographs.get(name)??family?.[1]??photographs.get(category);
+  return image ? '/menu-photos/'+image+'.webp' : orderPhotoFallback;
 }

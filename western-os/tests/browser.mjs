@@ -218,9 +218,9 @@ try{
   await admin.getByRole('status').filter({hasText:'Comanda impresa'}).waitFor();
 
   await admin.evaluate(()=>{window.print=()=>{throw new Error('La comanda abrió la impresión del navegador.');};});
-  await dialog.getByRole('button',{name:'Imprimir ticket',exact:true}).click();
+  await dialog.getByRole('button',{name:'Imprimir comanda',exact:true}).click();
   await dialog.getByRole('status').filter({hasText:'Comanda en espera de impresión'}).waitFor();
-  assert.ok(await dialog.getByRole('button',{name:'Imprimir ticket',exact:true}).isDisabled());
+  assert.ok(await dialog.getByRole('button',{name:'Imprimir comanda',exact:true}).isDisabled());
   const reprintAt=Date.now();
   let printedCopy=false;
   const fetchCopy=async (url,options)=>{
@@ -237,6 +237,28 @@ try{
   assert.ok(printedCopy);
   await dialog.getByRole('button',{name:'Actualizar impresión'}).click();
   await dialog.getByRole('status').filter({hasText:'Comanda impresa'}).waitFor();
+  await dialog.getByRole('button',{name:'Iniciar preparación',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+  await admin.getByRole('button',{name:'Abrir',exact:true}).click();
+  await dialog.getByRole('button',{name:'Marcar listo',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+  await admin.getByRole('button',{name:'Abrir',exact:true}).click();
+  await dialog.getByRole('status').filter({hasText:'Ticket en espera de impresión'}).waitFor();
+  assert.ok(await dialog.getByRole('button',{name:'Imprimir ticket',exact:true}).isDisabled());
+  assert.ok(await dialog.getByRole('button',{name:'Imprimir comanda',exact:true}).isEnabled());
+  const receiptAt=Date.now();
+  const fetchReceipt=async(url,options)=>{
+    if(url.endsWith('/actions')){
+      const content=JSON.parse(options.body).content;
+      assert.match(content,/Ticket #1.*\$109\.50 c\/u = \$219\.00.*Envío: \$10\.00.*TOTAL: \$229\.00/);
+      return Response.json({id:'action-browser-receipt',status:'created'},{status:201});
+    }
+    return fetchEdit(url,options);
+  };
+  await processPointPrint(app.db,app.config.pointPrinter,{now:receiptAt,fetchPoint:fetchReceipt});
+  await processPointPrint(app.db,app.config.pointPrinter,{now:receiptAt+2000,fetchPoint:fetchReceipt});
+  await dialog.getByRole('button',{name:'Actualizar impresión'}).click();
+  await dialog.getByRole('status').filter({hasText:'Ticket impreso'}).waitFor();
 
   await page.goto(app.origin+'/reservar');
   const future=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City'}).format(new Date(Date.now()+7*86400000));
@@ -287,6 +309,9 @@ try{
   assert.equal(await dialog.getByRole('combobox',{name:'Tipo de taco'}).count(),0);
   await dialog.getByRole('searchbox',{name:'Buscar platillo'}).fill('tacos');
   assert.equal(await dialog.locator('.dish-card').count(),2);
+  const legacyPhoto=dialog.getByRole('button',{name:'Tacos de prueba',exact:true}).locator('img');
+  assert.equal(await legacyPhoto.getAttribute('src'),'/menu-photos/tacos.webp');
+  assert.ok(await legacyPhoto.evaluate(async img=>{await img.decode();return img.naturalWidth>0;}));
   await pickDish('Tacos');
   await dialog.getByRole('combobox',{name:'Tipo de taco'}).selectOption({label:'Asada · $19.00'});
   await addDish();
@@ -356,16 +381,19 @@ try{
   assert.notEqual(pinQuery,'17.985819,-93.389070');
   assert.equal(await dialog.getByRole('textbox',{name:'Calle y número'}).inputValue(),'Calle del mapa 12');
   await dialog.getByRole('combobox',{name:'Zona de entrega'}).selectOption({label:'El Encanto · $10.00'});
+  await dialog.getByRole('spinbutton',{name:'Ajuste de envío (MXN)'}).fill('-4');
+  await dialog.getByText('Tarifa de colonia $10.00 · Envío del pedido $6.00').waitFor();
   await dialog.getByRole('textbox',{name:'Nombre del cliente'}).fill('Cliente mapa');
   await dialog.getByRole('textbox',{name:'Teléfono'}).fill('993 123 4567');
   await dialog.getByRole('textbox',{name:'Referencias de entrega'}).fill('Portón rojo');
   await dialog.getByRole('button',{name:'Ver platillos',exact:true}).click();
   await pickDish('Porterhouse');
   await addDish();
-  await dialog.getByText('Envío $10.00',{exact:true}).waitFor();
+  await dialog.getByText('Envío $6.00 (−$4.00)',{exact:true}).waitFor();
   await dialog.getByRole('button',{name:'Guardar pedido',exact:true}).click();
   await dialog.waitFor({state:'hidden'});
   const third=admin.locator('tr').filter({hasText:'#3'});
+  assert.equal((await owner.call('/orders/3')).body.fee_cents,600);
   await third.getByRole('button',{name:'Abrir',exact:true}).click();
   assert.equal(await dialog.getByRole('link',{name:'Abrir en Google Maps'}).getAttribute('href'),pin);
   await dialog.getByRole('button',{name:'Aceptar pedido',exact:true}).click();
