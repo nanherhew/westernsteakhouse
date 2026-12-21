@@ -66,7 +66,7 @@ const orderFor = (db,branch,id) => found(db.prepare(`SELECT o.*,z.name AS delive
   FROM orders o LEFT JOIN delivery_zones z ON z.id=o.delivery_zone_id AND z.branch_id=o.branch_id
   WHERE o.id=? AND o.branch_id=?`).get(id,branch));
 const attendantFor = (db,branch,staffId) => staffId ? found(db.prepare(
-  'SELECT id,name FROM staff WHERE id=? AND branch_id=? AND active=1 AND serves_orders=1').get(staffId,branch)) : null;
+  'SELECT id,name FROM staff WHERE id=? AND branch_id=? AND active=1 AND serves_orders=1 AND removed_at IS NULL').get(staffId,branch)) : null;
 
 function withVariants(db,branch,products,canEdit=false) {
   const grouped = Map.groupBy(db.prepare(`SELECT v.id,v.product_id,v.name,v.price_cents,v.recipe_id,v.available
@@ -635,7 +635,7 @@ export function ordersRouter(db,config) {
   router.get('/staff',(req,res,next) => {
     const canEdit = req.user.permissions.includes('settings.manage') && req.query.available !== '1';
     if (!canEdit && !req.user.permissions.includes('orders.manage')) return next(new HttpError(403,'Acceso restringido.'));
-    const rows = db.prepare('SELECT * FROM staff WHERE branch_id=? ORDER BY name COLLATE NOCASE').all(req.user.branch_id);
+    const rows = db.prepare('SELECT id,branch_id,name,position,active,serves_orders,version FROM staff WHERE branch_id=? AND removed_at IS NULL ORDER BY name COLLATE NOCASE').all(req.user.branch_id);
     res.json(canEdit?rows:rows.filter(row=>row.active && row.serves_orders).map(({ id,name })=>({ id,name })));
   });
   function saveStaff(req,res) {
@@ -647,7 +647,7 @@ export function ordersRouter(db,config) {
       const savedId = editing ? pathId.parse(req.params.id) : db.prepare('INSERT INTO staff(name,position,serves_orders,active,branch_id) VALUES (?,?,?,?,?)')
         .run(...args,branch).lastInsertRowid;
       if (editing) changed(db.prepare(`UPDATE staff SET name=?,position=?,serves_orders=?,active=?,version=version+1
-        WHERE id=? AND branch_id=? AND version=?`).run(...args,savedId,branch,value.version));
+        WHERE id=? AND branch_id=? AND version=? AND removed_at IS NULL`).run(...args,savedId,branch,value.version));
       audit(db,req.user,editing?'update':'create','staff',savedId,{ position:value.position,active:value.active });
       return savedId;
     });
@@ -655,5 +655,18 @@ export function ordersRouter(db,config) {
   }
   router.post('/staff',settings,saveStaff);
   router.patch('/staff/:id',settings,saveStaff);
+  router.delete('/staff/:id',settings,(req,res)=>{
+    const staffId=pathId.parse(req.params.id);
+    const branch=req.user.branch_id;
+    transaction(db,()=>{
+      const member=found(db.prepare('SELECT removed_at FROM staff WHERE id=? AND branch_id=?').get(staffId,branch));
+      if (member.removed_at) return;
+      // Orders already store the attendant's name as it appeared when assigned.
+      db.prepare(`UPDATE staff SET name='Personal retirado #'||id,position='',active=0,serves_orders=0,
+        removed_at=CURRENT_TIMESTAMP,version=version+1 WHERE id=? AND branch_id=?`).run(staffId,branch);
+      audit(db,req.user,'remove','staff',staffId);
+    });
+    res.sendStatus(204);
+  });
   return router;
 }

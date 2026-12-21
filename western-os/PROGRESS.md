@@ -153,3 +153,11 @@ Pasaron 25 pruebas de Node.js y el recorrido de Chromium en ocho resoluciones. L
 El mapa del POS admite búsqueda local por colonia o calle. Una referencia aproximada se puede afinar moviendo el pin. El siguiente paso sugiere la dirección y la colonia de entrega si están disponibles y conserva la dirección capturada a mano. Los pedidos para recoger ofrecen el mismo mapa de forma opcional en el resumen.
 
 Pasaron 27 pruebas de Node.js y Chromium en ocho resoluciones. Se verificó el bloqueo fuera de Cárdenas, el relleno de la dirección en ambos tipos de pedido y el cierre de sesiones al quitar autorización. Se probó una consulta real de OpenStreetMap en Avenida Paseo del Encanto.
+
+## Baja de cuentas y personal
+
+**Quitar autorización** elimina la cuenta del listado, borra su identidad de inicio de sesión y sus roles, y termina sus sesiones. Se mantiene una referencia anónima para los movimientos históricos. Autorizar el mismo correo crea una cuenta nueva. La operación protege al último propietario vinculado.
+
+En **Personal**, se puede editar o quitar a una persona. La baja retira su ficha y la excluye de las asignaciones nuevas. Las comandas conservan el nombre registrado al asignarlas.
+
+Se verificaron la migración sobre una base previa, 28 pruebas de Node.js y el recorrido de Chromium en ocho resoluciones, incluida la eliminación de las filas en ambas secciones.

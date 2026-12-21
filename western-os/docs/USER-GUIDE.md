@@ -12,7 +12,7 @@ Al capturar un pedido a domicilio, elige la colonia y revisa su tarifa. En **Aju
 
 Antes de confirmar el pin, usa **Buscar colonia o calle en Cárdenas** y ajusta su posición en el mapa. **Usar esta ubicación** sugiere la dirección y selecciona la zona de entrega si coincide con una colonia registrada. Revisa los datos y completa el número si el mapa solo encontró la calle. En los pedidos para recoger, **Añadir ubicación** está disponible en el resumen.
 
-En **Configuración**, abre **Zonas de entrega** o **Auditoría reciente** cuando necesites consultar sus listas. En **Cuentas autorizadas → Quitar autorización** puedes bloquear el acceso de una cuenta y cerrar sus sesiones. El propietario puede volver a activarla desde **Editar**.
+En **Configuración**, abre **Zonas de entrega** o **Auditoría reciente** cuando necesites consultar sus listas. **Cuentas autorizadas → Quitar autorización** retira el correo de la lista y cierra sus sesiones. Para recuperar el acceso, el propietario debe usar **Autorizar cuenta**. En **Personal**, usa **Editar** para actualizar el nombre, puesto o disponibilidad y **Quitar** para retirar a la persona del directorio y de las asignaciones nuevas.
 
 Una Point configurada recibe la comanda al aceptar un pedido y el ticket de venta al marcarlo **Listo**. El ticket indica las cantidades, los precios unitarios y por partida, el subtotal, el envío y el total. Abre el detalle del pedido para usar **Imprimir comanda** o **Imprimir ticket**. El ticket está disponible desde que el pedido queda listo.
 

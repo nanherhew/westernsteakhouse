@@ -81,7 +81,7 @@ function userRoles(db, userId) {
 
 export function sessionMiddleware(db, config) {
   const load = db.prepare(`SELECT u.id,u.email,u.name,u.branch_id,s.csrf FROM sessions s JOIN users u ON u.id=s.user_id
-    WHERE s.token_hash=? AND s.expires_at>? AND u.active=1`);
+    WHERE s.token_hash=? AND s.expires_at>? AND u.active=1 AND u.removed_at IS NULL`);
   const permissions = db.prepare(`SELECT DISTINCT p.permission FROM user_roles r JOIN role_permissions p ON p.role_id=r.role_id WHERE r.user_id=?`);
   return (req, res, next) => {
     const value = readCookie(req, config, 'session');
@@ -175,7 +175,7 @@ export function authRouter(db, config, verify) {
     const current = token();
     const now = Date.now();
     const result = transaction(db, () => {
-      const user = db.prepare('SELECT * FROM users WHERE email=?').get(normalized.data);
+      const user = db.prepare('SELECT * FROM users WHERE email=? AND removed_at IS NULL').get(normalized.data);
       const authoritativeEmail = normalized.data.endsWith('@gmail.com') ||
         (typeof identity.hd === 'string' && identity.hd.toLowerCase() === normalized.data.split('@').at(-1));
       if (!user?.active || (user.google_sub && user.google_sub !== subject.data) ||
@@ -231,7 +231,11 @@ export function accessRouter(db) {
     const insert = db.prepare('INSERT INTO user_roles VALUES (?,?)');
     for (const role of newRoles) insert.run(userId, role);
   };
-  const accountFor = (branch,userId)=>found(db.prepare('SELECT id,active FROM users WHERE id=? AND branch_id=? AND system_account=0').get(userId,branch));
+  const findAccount = db.prepare('SELECT id,active,removed_at FROM users WHERE id=? AND branch_id=? AND system_account=0');
+  const accountFor = (branch,userId)=>{
+    const target = findAccount.get(userId,branch);
+    return found(target?.removed_at===null ? target : null);
+  };
   function keepAnOwner(branch,target) {
     if (!target.active || !userRoles(db,target.id).includes('owner')) return;
     const another = db.prepare(`SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
@@ -239,7 +243,8 @@ export function accessRouter(db) {
     if (!another) throw new HttpError(409,'Debe permanecer activo al menos un propietario con identidad vinculada.');
   }
   router.get('/users', (req,res) => {
-    const rows = db.prepare(`SELECT id,email,name,active,google_sub IS NOT NULL AS linked,last_login,created_at FROM users WHERE branch_id=? AND system_account=0 ORDER BY email`).all(req.user.branch_id);
+    const rows = db.prepare(`SELECT id,email,name,active,google_sub IS NOT NULL AS linked,last_login,created_at FROM users
+      WHERE branch_id=? AND system_account=0 AND removed_at IS NULL ORDER BY email`).all(req.user.branch_id);
     res.json(rows.map(row => ({ ...row, roles: userRoles(db, row.id) })));
   });
   router.get('/roles', (_req,res) => res.json({ roles: getRoles(), permissions: catalog }));
@@ -280,11 +285,14 @@ export function accessRouter(db) {
   router.delete('/users/:id',(req,res)=>{
     const userId=pathId.parse(req.params.id);
     transaction(db,()=>{
-      const target=accountFor(req.user.branch_id,userId);
-      if (!target.active) return;
+      const target=found(findAccount.get(userId,req.user.branch_id));
+      if (target.removed_at) return;
       keepAnOwner(req.user.branch_id,target);
-      db.prepare('UPDATE users SET active=0 WHERE id=?').run(userId);
+      // Historical transactions still reference this ID. Remove the sign-in identity and permissions.
+      db.prepare(`UPDATE users SET active=0,removed_at=CURRENT_TIMESTAMP,name='Cuenta eliminada',
+        email=lower(hex(randomblob(16)))||'@cuenta-eliminada.western.invalid',google_sub=NULL,expected_sub=NULL,last_login=NULL WHERE id=?`).run(userId);
       db.prepare('DELETE FROM sessions WHERE user_id=?').run(userId);
+      db.prepare('DELETE FROM user_roles WHERE user_id=?').run(userId);
       audit(db,req.user,'remove-authorization','user',userId);
     });
     res.sendStatus(204);

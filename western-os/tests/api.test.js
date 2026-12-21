@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { copyDatabase,openDatabase } from '../server/db.js';
 import { localDay } from '../server/core.js';
+import { seedIdentity } from '../server/auth.js';
 import { harness,ingredient,recipe } from './harness.js';
 
 test('sitio original, acceso restringido, identidad vinculada, protección de escritura y revocación',async t=>{
@@ -45,11 +46,41 @@ test('sitio original, acceso restringido, identidad vinculada, protección de es
   assert.equal((await owner.call('/access/users/'+user.body.id,'DELETE',{})).status,204);
   assert.equal((await renewed.call('/auth/me')).status,401);
   assert.equal((await app.login(identity)).status,403);
-  assert.equal((await owner.call('/access/users')).body.find(row=>row.id===user.body.id).active,0);
+  assert.ok((await owner.call('/access/users')).body.every(row=>row.id!==user.body.id));
+  assert.equal((await owner.call('/access/users/'+user.body.id,'PATCH',{roles:['kitchen'],active:true})).status,404);
+  const removed=app.db.prepare('SELECT email,google_sub,expected_sub,last_login FROM users WHERE id=?').get(user.body.id);
+  assert.notEqual(removed.email,identity.email);
+  assert.equal(removed.google_sub,null);
+  assert.equal(removed.expected_sub,null);
+  assert.equal(removed.last_login,null);
+  assert.equal(app.db.prepare('SELECT COUNT(*) AS total FROM user_roles WHERE user_id=?').get(user.body.id).total,0);
+  assert.ok((await owner.call('/audit')).body.some(row=>row.email==='Cuenta eliminada' && row.action==='google-sign-in'));
   assert.equal((await owner.call('/access/users/'+user.body.id,'DELETE',{})).status,204);
   assert.equal(app.db.prepare("SELECT COUNT(*) AS total FROM audit_logs WHERE action='remove-authorization'").get().total,1);
+  const newAccess=await owner.call('/access/users','POST',{email:identity.email,roles:['kitchen']});
+  assert.equal(newAccess.status,201);
+  assert.notEqual(newAccess.body.id,user.body.id);
+  assert.equal((await app.login(identity)).status,200);
   assert.equal((await owner.call('/auth/logout','POST',{})).status,204);
   assert.equal((await owner.call('/auth/me')).status,401);
+});
+
+test('quitar al propietario inicial conserva otro propietario y no vuelve a autorizarlo al arrancar',async t=>{
+  const app=await harness();
+  t.after(app.close);
+  const owner=await app.login();
+  const replacement={email:'otro.propietario@gmail.com',sub:'444444444444444444444',email_verified:true};
+  const pending=await owner.call('/access/users','POST',{email:replacement.email,roles:['owner']});
+  assert.equal(pending.status,201);
+  assert.equal((await owner.call('/access/users/'+owner.me.id,'DELETE',{})).status,409);
+  const newOwner=await app.login(replacement);
+  assert.equal(newOwner.status,200);
+  assert.equal((await newOwner.call('/access/users/'+owner.me.id,'DELETE',{})).status,204);
+  seedIdentity(app.db,app.config);
+  assert.equal((await app.login()).status,403);
+  assert.equal((await owner.call('/auth/me')).status,401);
+  assert.deepEqual((await newOwner.call('/access/users')).body.map(row=>row.email),[replacement.email]);
+  assert.deepEqual(app.db.prepare('PRAGMA foreign_key_check').all(),[]);
 });
 
 test('gramaje, rendimiento, subrecetas, versiones, compras, precio publicado y respaldos',async t=>{

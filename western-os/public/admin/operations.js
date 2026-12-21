@@ -436,15 +436,16 @@ async function settings(ctx) {
       action('Editar','table-edit',row.id)
     ]),'Sin mesas configuradas'))+
       panel('Personal',button('Añadir persona','data-staff','','plus')+table(['Nombre','Puesto','Atiende pedidos','Estado','Acciones'],staff.map(row=>[
-        esc(row.name),esc(row.position),row.serves_orders?'Sí':'—',badge(row.active?'Activo':'Inactivo'),action('Editar','staff-edit',row.id)
+        esc(row.name),esc(row.position),row.serves_orders?'Sí':'—',badge(row.active?'Activo':'Inactivo'),
+        action('Editar','staff-edit',row.id)+button('Quitar','data-staff-remove="'+row.id+'"','small danger')
       ]),'Sin personal registrado'))+
       settingsPanel('Zonas de entrega',button('Nueva zona','data-zone','','plus')+field('zone_filter','Buscar colonia o código postal','',{type:'search'})+
         '<div data-zones></div>',{zonePanel:true,count:zones.length}):'')+
     (manage?panel('Cuentas autorizadas',button('Autorizar cuenta','data-user','primary','plus')+table(['Correo','Roles','Cuenta','Último acceso','Acciones'],
       users.map(row=>[esc(row.email),esc(row.roles.map(key=>roles.roles.find(role=>role.id===key)?.name || key).join(', ')),
         badge(row.active?(row.linked?'Vinculada':'Autorizada'):'Sin autorización'),esc(fmtTime(row.last_login)),
-        action('Editar','user-edit',row.id)+(row.active?action('Revocar sesiones','user-revoke',row.id)+
-          button('Quitar autorización','data-user-remove="'+row.id+'"','small danger'):'')])))+
+        action('Editar','user-edit',row.id)+(row.active?action('Revocar sesiones','user-revoke',row.id):'')+
+          button('Quitar autorización','data-user-remove="'+row.id+'"','small danger')])))+
       panel('Roles',button('Crear rol','data-role','','plus')+table(['Rol','Permisos'],roles.roles.map(row=>[esc(row.name),row.permissions.length]))):'')+
     (ctx.can('audit.read')?settingsPanel('Auditoría reciente',table(['Fecha','Cuenta','Acción','Entidad','Resultado'],audit.map(row=>[
       esc(fmtTime(row.created_at)),esc(row.email || 'Sistema'),esc(row.action),esc(row.entity),esc(row.outcome)
@@ -497,6 +498,11 @@ async function settings(ctx) {
   }
   on(ctx.host,'[data-staff]',()=>staffForm());
   on(ctx.host,'[data-staff-edit]',control=>staffForm(findRow(staff,control,'staffEdit')));
+  on(ctx.host,'[data-staff-remove]',control=>{
+    const row=findRow(staff,control,'staffRemove');
+    return dialogForm('Quitar del personal','<p class="full">'+esc(row.name)+' saldrá de Personal y de la lista para asignar pedidos nuevos.</p>',
+      ()=>change(ctx.api,'/staff/'+row.id,'DELETE',{}),ctx.reload,'Quitar del personal');
+  });
   const roleFields=(selected=[])=>roles.roles.map(row=>field('role_'+row.id,row.name,selected.includes(row.id),{type:'checkbox'})).join('');
   const roleValues=form=>roles.roles.filter(row=>form.elements['role_'+row.id]?.checked).map(row=>row.id);
   on(ctx.host,'[data-user]',()=>dialogForm('Autorizar cuenta',field('email','Correo de Google','',{type:'email',required:true})+
@@ -514,7 +520,7 @@ async function settings(ctx) {
   });
   on(ctx.host,'[data-user-remove]',control=>{
     const row=findRow(users,control,'userRemove');
-    return dialogForm('Quitar autorización','<p class="full">Se cerrarán las sesiones de '+esc(row.email)+' y su acceso quedará bloqueado.</p>',
+    return dialogForm('Quitar autorización','<p class="full">Se eliminará '+esc(row.email)+' de Cuentas autorizadas y se cerrarán sus sesiones. Para volver a entrar necesitará una nueva autorización.</p>',
       ()=>change(ctx.api,'/access/users/'+row.id,'DELETE',{}),ctx.reload,'Quitar autorización');
   });
   on(ctx.host,'[data-role]',()=>dialogForm('Crear rol',named('id','Clave corta (ej. cocina-turno)')+named('name','Nombre')+

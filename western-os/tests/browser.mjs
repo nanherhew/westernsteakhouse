@@ -144,11 +144,22 @@ try{
   assert.equal(await zonesFilter.inputValue(),'el encanto');
   const staffEmail='quitar.prueba@gmail.com';
   assert.equal((await owner.call('/access/users','POST',{email:staffEmail,roles:['kitchen']})).status,201);
+  assert.equal((await owner.call('/staff','POST',{name:'Persona de prueba',position:'Cocina',serves_orders:false})).status,201);
   await admin.reload();
-  const staffRow=admin.getByRole('row').filter({hasText:staffEmail});
-  await staffRow.getByRole('button',{name:'Quitar autorización'}).click();
+  await admin.getByRole('row').filter({hasText:'Persona de prueba'}).getByRole('button',{name:'Editar'}).click();
+  await dialog.getByRole('textbox',{name:'Nombre',exact:true}).fill('Persona editada');
+  await dialog.getByRole('button',{name:'Guardar'}).click();
+  const staffRow=admin.getByRole('row').filter({hasText:'Persona editada'});
+  await staffRow.getByRole('button',{name:'Quitar',exact:true}).click();
+  await dialog.getByRole('button',{name:'Quitar del personal',exact:true}).click();
+  await staffRow.waitFor({state:'detached'});
+  const accountRow=admin.getByRole('row').filter({hasText:staffEmail});
+  await accountRow.getByRole('button',{name:'Quitar autorización'}).click();
   await dialog.getByRole('button',{name:'Quitar autorización'}).click();
-  await staffRow.getByText('Sin autorización',{exact:true}).waitFor();
+  await accountRow.waitFor({state:'detached'});
+  await admin.getByRole('heading',{name:'Cuentas autorizadas'}).waitFor();
+  assert.equal(await accountRow.count(),0);
+  assert.equal(await staffRow.count(),0);
 
   await admin.goto(app.origin+'/admin#menu');
   await admin.getByRole('button',{name:'Nuevo platillo'}).click();

@@ -210,7 +210,8 @@ export function serviceRouter(db,config) {
     });
     res.sendStatus(204);
   });
-  router.get('/audit',requirePermission('audit.read'),(req,res) => res.json(db.prepare(`SELECT a.id,u.email,a.action,a.entity,a.entity_id,a.outcome,a.created_at
+  router.get('/audit',requirePermission('audit.read'),(req,res) => res.json(db.prepare(`SELECT a.id,
+    CASE WHEN u.removed_at IS NULL THEN u.email ELSE 'Cuenta eliminada' END AS email,a.action,a.entity,a.entity_id,a.outcome,a.created_at
     FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id WHERE u.branch_id=? OR (a.user_id IS NULL AND ?=1) ORDER BY a.id DESC LIMIT 100`)
     .all(req.user.branch_id,Number(req.user.roles.includes('owner')))));
   return router;
