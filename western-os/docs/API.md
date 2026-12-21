@@ -6,7 +6,7 @@ Todas las rutas API responden JSON y utilizan la sucursal de la sesión. Para mu
 | --- | --- |
 | `GET /api/auth/challenge`, `POST /api/auth/google` | Solicitud y verificación de identidad Google. El POST espera `credential`. |
 | `GET /api/auth/me`, `POST /api/auth/logout` | Perfil, permisos, token CSRF y revocación de la sesión vigente. |
-| `GET/POST /api/access/users`; `PATCH /api/access/users/:id` | El propietario lista, autoriza o actualiza cuentas. |
+| `GET/POST /api/access/users`; `PATCH /api/access/users/:id`; `DELETE /api/access/users/:id` | El propietario lista, autoriza, actualiza o quita la autorización. Al quitarla se invalidan todas las sesiones de la cuenta y se conserva el historial. |
 | `POST /api/access/users/:id/revoke-sessions`; `GET/POST /api/access/roles` | Revocación y roles personalizados. |
 | `GET /api/dashboard?from=&to=`; `GET /api/search?q=` | Panel y búsqueda con datos filtrados por permiso. |
 | `GET/POST /api/costs/ingredients`; `PATCH /api/costs/ingredients/:id`; `GET /api/costs/ingredients/:id/prices` | Ingredientes, costos y precios anteriores. |
@@ -18,6 +18,7 @@ Todas las rutas API responden JSON y utilizan la sucursal de la sesión. Para mu
 | `GET/POST /api/products`; `PATCH /api/products/:id` | Catálogo, precio, publicación y variantes con precio o receta propios. |
 | `GET/POST /api/tables`; `PATCH /api/tables/:id` | Mesas y plano. Las posiciones usan `plan_column` y `plan_row` en el área de la mesa. Los dos valores pueden quedar vacíos para colocarla automáticamente. Las ediciones requieren la versión actual. |
 | `GET/POST /api/delivery-zones`; `PATCH /api/delivery-zones/:id` | Código postal, distancia en metros, tarifa y disponibilidad por zona. La consulta puede incluir `distance_reference_m` para una aproximación sin punto confirmado. |
+| `GET /api/delivery-map/search?q=`; `GET /api/delivery-map/reverse?lat=&lng=` | Usuarios con permiso de pedidos pueden buscar direcciones en el área de Cárdenas o consultar el pin para sugerir calle, número y zona. |
 | `GET/POST /api/staff`; `PATCH /api/staff/:id`; `PATCH /api/orders/:id/attendant` | Personal de la sucursal y asignación de mesero. |
 | `GET/POST /api/orders`; `GET/PATCH /api/orders/:id`; `PATCH /api/orders/:id/state` | Las altas exigen un UUID en `request_id`. La edición admite pedidos pendientes, aceptados, en preparación y listos. Requiere versión, motivo y partidas. Las partidas existentes se identifican por `line_id`. Cada partida puede llevar un `diner_number` entre 1 y 50, o `null` para compartir. Para entregas se admiten `delivery_reference` y `delivery_map_url`. |
 | `POST /api/orders/:id/print` | Envía a la Point `kind: comanda` desde Aceptado o `kind: ticket` desde Listo. Requiere un UUID en `request_id`. La respuesta incluye `point_print` y `ticket_print`. Si ese documento tiene una copia en espera, devuelve 409. |

@@ -11,8 +11,9 @@ export function isGoogleMapsLink(value) {
 }
 
 export function deliveryMapUrl(order) {
-  if (order.channel!=='delivery' || !order.address) return '';
+  if (!['delivery','pickup'].includes(order.channel)) return '';
   if (isGoogleMapsLink(order.delivery_map_url ?? '')) return order.delivery_map_url;
+  if (order.channel!=='delivery' || !order.address) return '';
   const query=[order.address,order.delivery_zone_name,order.delivery_postal_code,'Cárdenas, Tabasco, México'].filter(Boolean).join(', ');
   return 'https://www.google.com/maps/search/?'+new URLSearchParams({api:'1',query});
 }

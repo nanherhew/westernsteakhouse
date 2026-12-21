@@ -35,6 +35,12 @@
 .wizard-total,.wizard-delivery-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--line);border-radius:8px;background:var(--lift);padding:11px 12px}
 .wizard-total{justify-content:flex-end;flex-wrap:wrap}
 .wizard-total>span{color:var(--muted);margin-right:auto}
+.delivery-map-search{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px}
+.delivery-map-search input{font-size:16px}
+.delivery-search-results{display:grid;gap:6px;list-style:none;margin:0;padding:0;max-height:180px;overflow:auto}
+.delivery-search-results:empty,.delivery-search-status:empty{display:none}
+.delivery-search-results li{display:grid;gap:3px}
+.delivery-search-results button{justify-content:flex-start;text-align:left;white-space:normal;overflow-wrap:anywhere}
 .delivery-map{height:min(46vh,350px);min-height:230px;border-radius:9px;border:1px solid var(--line);background:#dedbd4;color:#262324;isolation:isolate}
 .delivery-map .leaflet-control-attribution,.delivery-map .leaflet-control-attribution a{color:#262324}
 .delivery-pin-marker::before{content:'';position:absolute;width:25px;height:25px;left:3px;top:5px;background:#a30e22;border:2px solid white;border-radius:50% 50% 50% 3px;transform:rotate(-45deg);box-shadow:0 2px 6px #0008}

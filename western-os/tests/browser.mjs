@@ -10,7 +10,16 @@ import { harness } from './harness.js';
 const app=await harness({
   MERCADO_PAGO_POINT_ACCESS_TOKEN:'simulated-access-token',
   MERCADO_PAGO_POINT_TERMINAL_SUFFIX:'1421'
-});
+},{fetchAddress:async url=>{
+  if(url.pathname!=='/reverse') return Response.json([]);
+  const lat=url.searchParams.get('lat');
+  const lon=url.searchParams.get('lon');
+  const guadalupe=Number(lat)>17.9945;
+  const street=guadalupe?'Calle de Guadalupe':'Calle del Parque';
+  return Response.json({lat,lon,display_name:street+', Cárdenas',address:{
+    country_code:'mx',state:'Tabasco',road:street,house_number:'21',neighbourhood:guadalupe?'Col. Guadalupe':'Col. Pueblo Nuevo'
+  }});
+}});
 const output=process.env.WESTERN_SCREENSHOTS || 'test-results';
 let browser;
 try{
@@ -122,11 +131,24 @@ try{
   await dialog.getByRole('checkbox',{name:'Puede atender comandas'}).check();
   await dialog.getByRole('button',{name:'Guardar'}).click();
   await admin.getByText('Ana',{exact:true}).waitFor();
-  await admin.getByRole('searchbox',{name:'Buscar colonia o código postal'}).fill('el encanto');
+  const zonesPanel=admin.locator('details[data-settings-zones]');
+  const zonesFilter=admin.getByRole('searchbox',{name:'Buscar colonia o código postal'});
+  assert.equal(await zonesPanel.evaluate(element=>element.open),false);
+  assert.equal(await zonesFilter.isVisible(),false);
+  await zonesPanel.locator('summary').click();
+  await zonesFilter.fill('el encanto');
   await admin.locator('tr').filter({hasText:'El Encanto'}).getByRole('button',{name:'Editar'}).click();
   await dialog.getByRole('spinbutton',{name:'Tarifa (MXN)'}).fill('10');
   await dialog.getByRole('button',{name:'Guardar'}).click();
   await admin.locator('tr').filter({hasText:'El Encanto'}).getByText('$10.00',{exact:true}).waitFor();
+  assert.equal(await zonesFilter.inputValue(),'el encanto');
+  const staffEmail='quitar.prueba@gmail.com';
+  assert.equal((await owner.call('/access/users','POST',{email:staffEmail,roles:['kitchen']})).status,201);
+  await admin.reload();
+  const staffRow=admin.getByRole('row').filter({hasText:staffEmail});
+  await staffRow.getByRole('button',{name:'Quitar autorización'}).click();
+  await dialog.getByRole('button',{name:'Quitar autorización'}).click();
+  await staffRow.getByText('Sin autorización',{exact:true}).waitFor();
 
   await admin.goto(app.origin+'/admin#menu');
   await admin.getByRole('button',{name:'Nuevo platillo'}).click();
@@ -362,7 +384,13 @@ try{
     contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ikAAAAASUVORK5CYII=','base64')
   }));
   await dialog.getByRole('button',{name:/^Domicilio/}).click();
-  await dialog.getByRole('button',{name:'No, capturar dirección manual'}).click();
+  const mapSearch=dialog.getByRole('searchbox',{name:'Buscar colonia o calle en Cárdenas'});
+  await mapSearch.fill('Pueblo Nuevo');
+  await dialog.getByRole('button',{name:'Buscar',exact:true}).click();
+  await dialog.getByText('Ubicación marcada · Pueblo Nuevo, Cárdenas, Tabasco',{exact:true}).waitFor();
+  await dialog.getByRole('button',{name:'Usar esta ubicación'}).click();
+  assert.equal(await dialog.getByRole('textbox',{name:'Calle y número'}).inputValue(),'Calle del Parque 21');
+  assert.match(await dialog.getByRole('combobox',{name:'Zona de entrega'}).locator('option:checked').textContent(),/^Pueblo Nuevo/);
   await dialog.getByRole('textbox',{name:'Calle y número'}).fill('Calle del mapa 12');
   await dialog.getByRole('button',{name:'Atrás',exact:true}).click();
   const map=dialog.locator('.delivery-map');
@@ -455,6 +483,21 @@ try{
   await dialog.getByText('Total estimado $105.00',{exact:true}).waitFor();
   await dialog.getByRole('button',{name:'Editar',exact:true}).last().click();
   assert.equal(await dishImage.getAttribute('src'),'/menu-photos/bebidas/indio-agave.webp');
+  await dialog.getByRole('button',{name:'Actualizar platillo',exact:true}).click();
+  await dialog.getByRole('button',{name:'Añadir ubicación',exact:true}).click();
+  await mapSearch.fill('Guadalupe');
+  await dialog.getByRole('button',{name:'Buscar',exact:true}).click();
+  await dialog.getByText('Ubicación marcada · Guadalupe, Cárdenas, Tabasco',{exact:true}).waitFor();
+  await dialog.getByRole('button',{name:'Usar esta ubicación'}).click();
+  assert.equal(await dialog.getByRole('textbox',{name:'Dirección de recogida'}).inputValue(),'Calle de Guadalupe 21');
+  await dialog.getByRole('button',{name:'Guardar ubicación',exact:true}).click();
+  await dialog.getByRole('button',{name:'Guardar pedido',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+  const pickupOrder=(await owner.call('/orders/4')).body;
+  assert.equal(pickupOrder.address,'Calle de Guadalupe 21');
+  assert.equal(pickupOrder.fee_cents,0);
+  assert.equal(new URL(pickupOrder.delivery_map_url).searchParams.get('query'),'17.994715,-93.369325');
+  console.log('Secciones plegables, revocación y búsqueda local con dirección sugerida verificadas en Chromium.');
   console.log('Tríptico y fotos por variante de refresco y cerveza verificados en Chromium.');
   assert.deepEqual(failures,[]);
 }finally{

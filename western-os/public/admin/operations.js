@@ -1,4 +1,4 @@
-import { $,badge,button,dialogForm,empty,esc,field,formMarkup,head,labelState,metric,money,mxDay,notify,numeric,panel,parsed,showDialog,submit,table,toCents } from './ui.js';
+import { $,badge,button,dialogForm,empty,esc,field,formMarkup,head,icon,labelState,metric,money,mxDay,notify,numeric,panel,parsed,showDialog,submit,table,toCents } from './ui.js';
 import { listAll,units } from './costs.js';
 import { receiptDialog } from './ocr.js';
 import { orderPicker,readOrderLines } from './order-picker.js';
@@ -416,6 +416,12 @@ async function contact(ctx) {
   });
 }
 
+function settingsPanel(title,body,{zonePanel=false,count}={}) {
+  return '<details class="panel settings-fold"'+(zonePanel?' data-settings-zones':'')+'><summary>'+icon('chevron-down')+
+    '<h2>'+esc(title)+'</h2>'+(count===undefined?'':'<span class="secondary" data-zone-count>'+numeric(count)+'</span>')+
+    '</summary><div class="settings-fold-content">'+body+'</div></details>';
+}
+
 async function settings(ctx) {
   const manage=ctx.can('users.manage');
   const setup=ctx.can('settings.manage');
@@ -432,46 +438,55 @@ async function settings(ctx) {
       panel('Personal',button('Añadir persona','data-staff','','plus')+table(['Nombre','Puesto','Atiende pedidos','Estado','Acciones'],staff.map(row=>[
         esc(row.name),esc(row.position),row.serves_orders?'Sí':'—',badge(row.active?'Activo':'Inactivo'),action('Editar','staff-edit',row.id)
       ]),'Sin personal registrado'))+
-      panel('Zonas de entrega',button('Nueva zona','data-zone','','plus')+field('zone_filter','Buscar colonia o código postal','',{type:'search'})+
-        '<div data-zones></div>','Distancias estimadas por carretera desde el restaurante.'):'')+
+      settingsPanel('Zonas de entrega',button('Nueva zona','data-zone','','plus')+field('zone_filter','Buscar colonia o código postal','',{type:'search'})+
+        '<div data-zones></div>',{zonePanel:true,count:zones.length}):'')+
     (manage?panel('Cuentas autorizadas',button('Autorizar cuenta','data-user','primary','plus')+table(['Correo','Roles','Cuenta','Último acceso','Acciones'],
-      users.map(row=>[esc(row.email),esc(row.roles.map(key=>roles.roles.find(role=>role.id===key)?.name || key).join(', ')),badge(row.active?(row.linked?'Vinculada':'Autorizada'):'Suspendida'),esc(fmtTime(row.last_login)),action('Editar','user-edit',row.id)+action('Revocar sesiones','user-revoke',row.id)])))+
+      users.map(row=>[esc(row.email),esc(row.roles.map(key=>roles.roles.find(role=>role.id===key)?.name || key).join(', ')),
+        badge(row.active?(row.linked?'Vinculada':'Autorizada'):'Sin autorización'),esc(fmtTime(row.last_login)),
+        action('Editar','user-edit',row.id)+(row.active?action('Revocar sesiones','user-revoke',row.id)+
+          button('Quitar autorización','data-user-remove="'+row.id+'"','small danger'):'')])))+
       panel('Roles',button('Crear rol','data-role','','plus')+table(['Rol','Permisos'],roles.roles.map(row=>[esc(row.name),row.permissions.length]))):'')+
-    (ctx.can('audit.read')?panel('Auditoría reciente',table(['Fecha','Cuenta','Acción','Entidad','Resultado'],audit.map(row=>[
+    (ctx.can('audit.read')?settingsPanel('Auditoría reciente',table(['Fecha','Cuenta','Acción','Entidad','Resultado'],audit.map(row=>[
       esc(fmtTime(row.created_at)),esc(row.email || 'Sistema'),esc(row.action),esc(row.entity),esc(row.outcome)
     ]),'Sin eventos de auditoría')):'');
   on(ctx.host,'[data-table]',()=>editTablePlan(ctx,tables));
   on(ctx.host,'[data-table-edit]',control=>editTablePlan(ctx,tables,findRow(tables,control,'tableEdit')));
-  function zoneForm(row={}) {
-    return dialogForm(row.id?'Editar zona':'Nueva zona',named('name','Zona',row.name)+field('postal_code','Código postal',row.postal_code)+
-      optionalNumber('distance_m','Distancia estimada (m)',row.distance_m??'')+
-      optionalNumber('fee_cents','Tarifa (MXN)',row.fee_cents==null?'':row.fee_cents/100,.01)+
-      field('active','Disponible en pedidos',row.active??true,{type:'checkbox'})+
-      '<p class="full form-help">Usa 0 para envío gratis. Deja la tarifa vacía si todavía está por definir.</p>',form=>{
-      const data=parsed(form,{bool:['active']});
-      data.distance_m=data.distance_m===''?null:Number(data.distance_m);
-      data.fee_cents=optionalCents(data.fee_cents);
-      return row.id?patch(ctx.api,'/delivery-zones/'+row.id,{...data,version:row.version}):post(ctx.api,'/delivery-zones',data);
-    },ctx.reload);
-  }
   if(setup) {
-    const host=ctx.host.querySelector('[data-zones]');
-    const filter=ctx.host.querySelector('[name=zone_filter]');
+    const section=ctx.host.querySelector('[data-settings-zones]');
+    const host=section.querySelector('[data-zones]');
+    const filter=section.querySelector('[name=zone_filter]');
+    let zoneRows=zones;
     const searchKey=name=>name.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
     function drawZones() {
       const query=searchKey(filter.value.trim());
-      host.innerHTML=table(['Zona','C. P.','Distancia','Tarifa','Estado','Acciones'],zones.filter(row=>searchKey(row.name+' '+row.postal_code).includes(query)).map(row=>[
+      host.innerHTML=table(['Zona','C. P.','Distancia','Tarifa','Estado','Acciones'],zoneRows.filter(row=>searchKey(row.name+' '+row.postal_code).includes(query)).map(row=>[
         esc(row.name),esc(row.postal_code),row.distance_m!==null?numeric(row.distance_m)+' m':
           row.distance_reference_m===null?'Por confirmar':'Aprox. '+numeric(row.distance_reference_m)+' m',
         row.fee_cents===null?'Por definir':money(row.fee_cents),
         badge(row.active?(row.fee_cents===null?'Pendiente de tarifa':'Activa'):'Inactiva'),action('Editar','zone-edit',row.id)
       ]),'Sin zonas que coincidan');
-      on(host,'[data-zone-edit]',control=>zoneForm(findRow(zones,control,'zoneEdit')));
+      on(host,'[data-zone-edit]',control=>zoneForm(findRow(zoneRows,control,'zoneEdit')));
+    }
+    function zoneForm(row={}) {
+      return dialogForm(row.id?'Editar zona':'Nueva zona',named('name','Zona',row.name)+field('postal_code','Código postal',row.postal_code)+
+        optionalNumber('distance_m','Distancia estimada (m)',row.distance_m??'')+
+        optionalNumber('fee_cents','Tarifa (MXN)',row.fee_cents==null?'':row.fee_cents/100,.01)+
+        field('active','Disponible en pedidos',row.active??true,{type:'checkbox'})+
+        '<p class="full form-help">Usa 0 para envío gratis. Deja la tarifa vacía si todavía está por definir.</p>',form=>{
+        const data=parsed(form,{bool:['active']});
+        data.distance_m=data.distance_m===''?null:Number(data.distance_m);
+        data.fee_cents=optionalCents(data.fee_cents);
+        return row.id?patch(ctx.api,'/delivery-zones/'+row.id,{...data,version:row.version}):post(ctx.api,'/delivery-zones',data);
+      },async()=>{
+        zoneRows=await ctx.api('/delivery-zones');
+        section.querySelector('[data-zone-count]').textContent=numeric(zoneRows.length);
+        drawZones();
+      });
     }
     filter.oninput=drawZones;
-    drawZones();
+    section.addEventListener('toggle',()=>{if(section.open && !host.childElementCount) drawZones();});
+    on(section,'[data-zone]',()=>zoneForm());
   }
-  on(ctx.host,'[data-zone]',()=>zoneForm());
   function staffForm(row={}) {
     return dialogForm(row.id?'Editar persona':'Añadir persona',named('name','Nombre',row.name)+named('position','Puesto (ej. Mesero o Cocinera)',row.position)+
       field('serves_orders','Puede atender comandas',row.serves_orders??false,{type:'checkbox'})+
@@ -496,6 +511,11 @@ async function settings(ctx) {
     const row=findRow(users,control,'userRevoke');
     return dialogForm('Revocar sesiones','<p class="full">'+esc(row.email)+' deberá volver a iniciar sesión.</p>',
       ()=>post(ctx.api,'/access/users/'+row.id+'/revoke-sessions',{}),ctx.reload,'Revocar sesiones');
+  });
+  on(ctx.host,'[data-user-remove]',control=>{
+    const row=findRow(users,control,'userRemove');
+    return dialogForm('Quitar autorización','<p class="full">Se cerrarán las sesiones de '+esc(row.email)+' y su acceso quedará bloqueado.</p>',
+      ()=>change(ctx.api,'/access/users/'+row.id,'DELETE',{}),ctx.reload,'Quitar autorización');
   });
   on(ctx.host,'[data-role]',()=>dialogForm('Crear rol',named('id','Clave corta (ej. cocina-turno)')+named('name','Nombre')+
     Object.entries(roles.permissions).filter(([key])=>key!=='users.manage').map(([key,value])=>field('permission_'+key,value,false,{type:'checkbox'})).join(''),

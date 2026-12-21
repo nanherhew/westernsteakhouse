@@ -6,6 +6,8 @@ Catálogo postal de Tabasco, puntos de localidades y establecimientos de INEGI, 
 
 Las tarifas iniciales identifican Arroyo Hondo con Abejonal, Benito Juárez con La Playita y Bajío con la primera sección. Se pueden corregir desde el panel.
 
+El buscador del POS usa puntos de referencia del catálogo para nombres de colonias y consulta Nominatim para buscar direcciones y resolver el pin. La búsqueda se limita a Cárdenas y alrededores dentro de Tabasco. Confirma la ubicación con el cliente cuando solo aparezca una referencia aproximada. [Nominatim](https://nominatim.org/) · [Datos de OpenStreetMap](https://www.openstreetmap.org/copyright)
+
 Para las zonas que tenían la tarifa vacía, se asignan $35 hasta 2.5 km, $40 hasta 3.5 km, $50 hasta 4.5 km y $55 hasta 6 km. Después de 6 km se añaden $10 por cada kilómetro iniciado. Se mantienen las tarifas ya configuradas. Las zonas personalizadas que estuvieran sin distancia ni tarifa reciben $50 de referencia. Puedes editar cualquier tarifa desde Configuración.
 
 ## Heroica Cárdenas

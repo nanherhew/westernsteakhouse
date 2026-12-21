@@ -145,3 +145,11 @@ La migración activa las 76 zonas del catálogo, conserva las tarifas configurad
 Al aceptar se envía la comanda a la Point. Al marcar Listo se envía el ticket con cantidad, precio unitario, importe por partida, subtotal, envío y total. El detalle del pedido permite imprimir ambos documentos por separado y muestra el estado de cada uno. El selector carga las fotos locales de forma directa y reconoce nombres como «Tacos de bistec».
 
 Pasaron 25 pruebas de Node.js y el recorrido de Chromium en ocho resoluciones. La impresión se verificó con una Point simulada. Las 43 imágenes del selector coincidieron byte por byte con las servidas por AWS.
+
+## Configuración plegable, mapa y acceso del personal
+
+**Zonas de entrega** y **Auditoría reciente** se abren plegadas. Al editar una zona se conserva el filtro activo. **Quitar autorización** suspende la cuenta, termina todas sus sesiones y conserva su historial. La operación protege al último propietario vinculado.
+
+El mapa del POS admite búsqueda local por colonia o calle. Una referencia aproximada se puede afinar moviendo el pin. El siguiente paso sugiere la dirección y la colonia de entrega si están disponibles y conserva la dirección capturada a mano. Los pedidos para recoger ofrecen el mismo mapa de forma opcional en el resumen.
+
+Pasaron 27 pruebas de Node.js y Chromium en ocho resoluciones. Se verificó el bloqueo fuera de Cárdenas, el relleno de la dirección en ambos tipos de pedido y el cierre de sesiones al quitar autorización. Se probó una consulta real de OpenStreetMap en Avenida Paseo del Encanto.

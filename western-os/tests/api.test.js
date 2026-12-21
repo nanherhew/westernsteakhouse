@@ -37,6 +37,17 @@ test('sitio original, acceso restringido, identidad vinculada, protección de es
   assert.equal((await owner.call('/access/users/'+owner.me.id,'PATCH',{roles:['kitchen'],active:true})).status,409);
   assert.equal((await owner.call('/access/users/'+user.body.id+'/revoke-sessions','POST',{})).status,204);
   assert.equal((await kitchen.call('/auth/me')).status,401);
+  const identity={sub:'333333333333333333333',email:'kitchen.account@gmail.com',email_verified:true};
+  const renewed=await app.login(identity);
+  assert.equal(renewed.status,200);
+  assert.equal((await renewed.call('/access/users/'+user.body.id,'DELETE',{})).status,403);
+  assert.equal((await owner.call('/access/users/'+owner.me.id,'DELETE',{})).status,409);
+  assert.equal((await owner.call('/access/users/'+user.body.id,'DELETE',{})).status,204);
+  assert.equal((await renewed.call('/auth/me')).status,401);
+  assert.equal((await app.login(identity)).status,403);
+  assert.equal((await owner.call('/access/users')).body.find(row=>row.id===user.body.id).active,0);
+  assert.equal((await owner.call('/access/users/'+user.body.id,'DELETE',{})).status,204);
+  assert.equal(app.db.prepare("SELECT COUNT(*) AS total FROM audit_logs WHERE action='remove-authorization'").get().total,1);
   assert.equal((await owner.call('/auth/logout','POST',{})).status,204);
   assert.equal((await owner.call('/auth/me')).status,401);
 });

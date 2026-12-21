@@ -231,6 +231,13 @@ export function accessRouter(db) {
     const insert = db.prepare('INSERT INTO user_roles VALUES (?,?)');
     for (const role of newRoles) insert.run(userId, role);
   };
+  const accountFor = (branch,userId)=>found(db.prepare('SELECT id,active FROM users WHERE id=? AND branch_id=? AND system_account=0').get(userId,branch));
+  function keepAnOwner(branch,target) {
+    if (!target.active || !userRoles(db,target.id).includes('owner')) return;
+    const another = db.prepare(`SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
+      WHERE u.active=1 AND u.google_sub IS NOT NULL AND r.role_id='owner' AND u.id<>? AND u.branch_id=?`).get(target.id,branch);
+    if (!another) throw new HttpError(409,'Debe permanecer activo al menos un propietario con identidad vinculada.');
+  }
   router.get('/users', (req,res) => {
     const rows = db.prepare(`SELECT id,email,name,active,google_sub IS NOT NULL AS linked,last_login,created_at FROM users WHERE branch_id=? AND system_account=0 ORDER BY email`).all(req.user.branch_id);
     res.json(rows.map(row => ({ ...row, roles: userRoles(db, row.id) })));
@@ -261,12 +268,8 @@ export function accessRouter(db) {
     const userId = pathId.parse(req.params.id);
     const value = z.object({ roles: assignment, active: z.boolean() }).parse(req.body);
     transaction(db, () => {
-      const target = found(db.prepare('SELECT id FROM users WHERE id=? AND branch_id=? AND system_account=0').get(userId,req.user.branch_id));
-      if (userRoles(db,target.id).includes('owner') && (!value.active || !value.roles.includes('owner'))) {
-        const another = db.prepare(`SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
-          WHERE u.active=1 AND u.google_sub IS NOT NULL AND r.role_id='owner' AND u.id<>? AND u.branch_id=?`).get(userId,req.user.branch_id);
-        if (!another) throw new HttpError(409,'Debe permanecer activo al menos un propietario con identidad vinculada.');
-      }
+      const target = accountFor(req.user.branch_id,userId);
+      if (!value.active || !value.roles.includes('owner')) keepAnOwner(req.user.branch_id,target);
       updateRoles(userId,value.roles);
       db.prepare('UPDATE users SET active=? WHERE id=?').run(Number(value.active),userId);
       db.prepare('DELETE FROM sessions WHERE user_id=?').run(userId);
@@ -274,10 +277,22 @@ export function accessRouter(db) {
     });
     res.sendStatus(204);
   });
+  router.delete('/users/:id',(req,res)=>{
+    const userId=pathId.parse(req.params.id);
+    transaction(db,()=>{
+      const target=accountFor(req.user.branch_id,userId);
+      if (!target.active) return;
+      keepAnOwner(req.user.branch_id,target);
+      db.prepare('UPDATE users SET active=0 WHERE id=?').run(userId);
+      db.prepare('DELETE FROM sessions WHERE user_id=?').run(userId);
+      audit(db,req.user,'remove-authorization','user',userId);
+    });
+    res.sendStatus(204);
+  });
   router.post('/users/:id/revoke-sessions', (req,res) => {
     const userId = pathId.parse(req.params.id);
     transaction(db, () => {
-      found(db.prepare('SELECT id FROM users WHERE id=? AND branch_id=? AND system_account=0').get(userId,req.user.branch_id));
+      accountFor(req.user.branch_id,userId);
       db.prepare('DELETE FROM sessions WHERE user_id=?').run(userId);
       audit(db,req.user,'revoke-sessions','user',userId);
     });

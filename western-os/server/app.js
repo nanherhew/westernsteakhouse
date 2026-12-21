@@ -12,10 +12,11 @@ import { costRouter } from './costs.js';
 import { supplyRouter } from './supply.js';
 import { ocrRouter } from './ocr.js';
 import { ordersRouter } from './orders.js';
+import { deliveryMapRouter } from './delivery-map.js';
 import { payablesRouter } from './payables.js';
 import { publicRouter, serviceRouter } from './service.js';
 
-export function createApp(db, config, { verifyGoogle, sourceArchive, panelCapture } = {}) {
+export function createApp(db, config, { verifyGoogle, sourceArchive, panelCapture, fetchAddress } = {}) {
   const app=express();
   const appRoot=fileURLToPath(new URL('../', import.meta.url));
   const siteRoot=resolve(appRoot,'..');
@@ -80,6 +81,7 @@ export function createApp(db, config, { verifyGoogle, sourceArchive, panelCaptur
   app.use('/api', (req,res,next) => req.user?next():next(new HttpError(401,'Inicia sesión para continuar.')),protectWrite);
   app.use('/api/access',accessRouter(db));
   app.use('/api/costs',costRouter(db));
+  app.use('/api',deliveryMapRouter(db,fetchAddress));
   app.use('/api',customersRouter(db,config),supplyRouter(db,config),ocrRouter(db,config),ordersRouter(db,config),payablesRouter(db,config),serviceRouter(db,config));
   // Exact vendor paths keep the source tree and node_modules outside the web root.
   app.get('/vendor/chart.js',(_req,res)=>res.sendFile(join(appRoot,'node_modules/chart.js/dist/chart.umd.min.js')));

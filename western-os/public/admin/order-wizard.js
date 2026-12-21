@@ -18,6 +18,7 @@ const searchKey=value=>value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase(
 const photo=url=>'<img src="'+esc(url)+'" alt="" decoding="async">';
 const shownAdjustment=value=>value>0?'+'+money(value):'−'+money(-value);
 const readDelivery=form=>parsed(form,{number:['delivery_zone_id'],cash:['delivery_fee_adjustment_cents']});
+const emptyLocation=()=>({point:null,selection:null,autoAddress:'',autoZone:null,message:''});
 
 function watchPhotos(host) {
   for (const image of host.querySelectorAll('img')) {
@@ -51,7 +52,8 @@ function draftLine(product,fields) {
 }
 
 export function newOrderWizard(ctx,{products,tables,zones,staff,tableId}) {
-  const draft={channel:tableId?'dine-in':'',table:tables.find(row=>row.id===tableId),point:null,delivery:{},general:{method:'cash'},items:[],diners:0};
+  const draft={channel:tableId?'dine-in':'',table:tables.find(row=>row.id===tableId),delivery:{},pickup:{},
+    locations:{delivery:emptyLocation(),pickup:emptyLocation()},general:{method:'cash'},items:[],diners:0};
   let area=draft.table?.area??tableAreas(tables)[0]??'';
   let search='';
   let category='';
@@ -109,26 +111,102 @@ export function newOrderWizard(ctx,{products,tables,zones,staff,tableId}) {
     });
   }
 
-  function showMap() {
-    const host=show('Ubicación de entrega',
-      '<p class="secondary wizard-instruction">Toca el mapa o arrastra el pin al lugar de entrega.</p>'+
-      '<div class="delivery-map" data-delivery-map aria-label="Mapa para marcar la entrega"></div>'+
+  function showMap(fromReview=false) {
+    const delivery=draft.channel==='delivery';
+    const location=draft.locations[draft.channel];
+    const data=delivery?draft.delivery:draft.pickup;
+    let point=location.point;
+    let selection=location.selection;
+    let pending;
+    const details=()=>delivery?showDelivery(fromReview):showPickupAddress();
+    const back=fromReview?(delivery?details:showReview):showTypes;
+    const host=show(delivery?'Ubicación de entrega':'Ubicación de recogida',
+      '<form class="delivery-map-search" role="search" data-map-search>'+
+      field('q','Buscar colonia o calle en Cárdenas','',{type:'search',required:true,placeholder:'Ej. Pueblo Nuevo'})+
+      '<button class="btn" type="submit" disabled>Buscar</button></form>'+
+      '<p class="secondary wizard-instruction delivery-search-status" data-search-status role="status"></p>'+
+      '<ul class="delivery-search-results" data-search-results aria-label="Ubicaciones encontradas"></ul>'+
+      '<p class="secondary wizard-instruction">Toca el mapa o arrastra el pin al punto exacto.</p>'+
+      '<div class="delivery-map" data-delivery-map aria-label="Mapa para marcar la ubicación"></div>'+
       '<p class="form-help" data-map-status role="status"></p>'+
       '<div class="tools wizard-tools">'+button('Usar centro del mapa','data-map-center disabled')+
       button('No, capturar dirección manual','data-map-skip')+
-      button('Usar esta ubicación','data-map-next'+(draft.point?'':' disabled'),'primary')+'</div>',showTypes);
+      button('Usar esta ubicación','data-map-next'+(point?'':' disabled'),'primary')+'</div>',back);
     const next=host.querySelector('[data-map-next]');
-    next.onclick=()=>showDelivery();
-    host.querySelector('[data-map-skip]').onclick=()=>{draft.point=null;showDelivery();};
-    stopMap=deliveryPin(host,draft.point,point=>{
-      draft.point=point;
+    next.onclick=async()=>{
+      const chosen=point;
+      const selectedResult=selection;
+      const controller=new AbortController();
+      pending=controller;
+      next.disabled=true;
+      next.textContent='Buscando dirección…';
+      let suggestion=selectedResult;
+      if(!suggestion?.address || suggestion.approximate) {
+        try {
+          const query=new URLSearchParams({lat:chosen[0],lng:chosen[1]});
+          const { place }=await ctx.api('/delivery-map/reverse?'+query,{signal:controller.signal});
+          if(place?.address) suggestion=place;
+        } catch { /* A confirmed pin can still be used with a manually entered address. */ }
+      }
+      if(controller.signal.aborted) return;
+      pending=undefined;
       next.disabled=false;
+      next.textContent='Usar esta ubicación';
+      if(chosen!==point) return;
+      const keepAddress=data.address && data.address!==location.autoAddress;
+      if(!keepAddress) {
+        data.address=suggestion?.address??'';
+        location.autoAddress=data.address;
+      }
+      if(delivery && (!data.delivery_zone_id || data.delivery_zone_id===location.autoZone)) {
+        const zone=zones.find(row=>row.id===suggestion?.zone_id)??zones.find(row=>row.id===selectedResult?.zone_id);
+        data.delivery_zone_id=zone?.id;
+        location.autoZone=zone?.id;
+      }
+      location.point=chosen;
+      location.selection=selectedResult;
+      location.message=keepAddress?'':suggestion?.address?
+        (suggestion.approximate?'Dirección aproximada. Revisa la calle y completa el número.':'Revisa la dirección sugerida antes de guardar.'):
+        'El mapa guardó el pin. Captura la calle y el número para completar la dirección.';
+      details();
+    };
+    host.querySelector('[data-map-skip]').onclick=()=>{
+      location.point=null;
+      location.selection=null;
+      location.message='';
+      details();
+    };
+    const dispose=deliveryPin(host,{point,
+      lookup:(query,signal)=>ctx.api('/delivery-map/search?'+new URLSearchParams({q:query}),{signal}),
+      onPick:(position,place)=>{
+        point=position;
+        selection=place;
+        next.disabled=Boolean(pending);
+      }
     });
+    stopMap=()=>{pending?.abort();dispose();};
+  }
+
+  function pinLink(point) {
+    return point?'<p class="full"><a href="'+esc(googleMapsPin(...point))+'" target="_blank" rel="noopener noreferrer">Abrir el pin en Google Maps</a></p>':'';
+  }
+
+  function addressHint(location) {
+    return location.message?'<p class="full secondary wizard-instruction">'+esc(location.message)+'</p>':'';
+  }
+
+  function showPickupAddress() {
+    const location=draft.locations.pickup;
+    const fields=field('address','Dirección de recogida',draft.pickup.address,{full:true})+addressHint(location)+pinLink(location.point);
+    const host=show('Dirección de recogida',formMarkup(fields,'Guardar ubicación'),showReview);
+    submit(host.querySelector('form'),form=>{
+      draft.pickup=parsed(form);
+    },showReview);
   }
 
   function showDelivery(fromReview=false) {
     const data=draft.delivery;
-    const pin=draft.point?googleMapsPin(...draft.point):'';
+    const location=draft.locations.delivery;
     const fields=field('delivery_zone_id','Zona de entrega',data.delivery_zone_id,{required:true,full:true,list:[
       ...choose,...zones.map(row=>[row.id,row.name+' · '+money(row.fee_cents)])
     ]})+
@@ -136,11 +214,11 @@ export function newOrderWizard(ctx,{products,tables,zones,staff,tableId}) {
         {type:'number',step:.01,max:1_000_000,full:true,placeholder:'0.00'})+
       '<p class="full secondary wizard-instruction">Usa un importe positivo para sumar o negativo para restar.</p>'+
       '<p class="full secondary wizard-instruction" data-fee-preview aria-live="polite"></p>'+
-      field('address','Calle y número',data.address,{required:true,full:true})+
+      field('address','Calle y número',data.address,{required:true,full:true})+addressHint(location)+
       field('contact_name','Nombre del cliente',data.contact_name)+field('phone','Teléfono',data.phone,{type:'tel'})+
       field('delivery_reference','Referencias de entrega',data.delivery_reference,{full:true,placeholder:'Entre calles, portón o número interior'})+
-      (pin?'<p class="full"><a href="'+esc(pin)+'" target="_blank" rel="noopener noreferrer">Abrir el pin en Google Maps</a></p>':
-        field('delivery_map_url','Enlace de Google Maps (opcional)',data.delivery_map_url,{type:'url',full:true}));
+      (location.point?pinLink(location.point):field('delivery_map_url','Enlace de Google Maps (opcional)',data.delivery_map_url,{type:'url',full:true}))+
+      (fromReview?'<div class="full">'+button('Cambiar punto en el mapa','data-open-map')+'</div>':'');
     const host=show('Datos de entrega',(!zones.length?'<p class="wizard-instruction">Configura una zona de entrega con tarifa para guardar el pedido.</p>':'')+
       formMarkup(fields,'Ver platillos'),()=>{
         if (fromReview) showReview();
@@ -150,6 +228,8 @@ export function newOrderWizard(ctx,{products,tables,zones,staff,tableId}) {
         }
       });
     const form=host.querySelector('form');
+    const openMap=host.querySelector('[data-open-map]');
+    if(openMap) openMap.onclick=()=>{draft.delivery={...data,...readDelivery(form)};showMap(true);};
     const controls=form.elements;
     const zoneControl=controls.delivery_zone_id;
     const adjustment=controls.delivery_fee_adjustment_cents;
@@ -258,11 +338,14 @@ export function newOrderWizard(ctx,{products,tables,zones,staff,tableId}) {
       esc(zone?.name??'')+(draft.delivery.contact_name?' · '+esc(draft.delivery.contact_name):'')+'</p></div>'+
       button('Editar entrega','data-edit-delivery','small')+'</div>':
       field('contact_name','Nombre del cliente (opcional)',draft.general.contact_name)+field('phone','Teléfono (opcional)',draft.general.phone,{type:'tel'});
+    const pickup=draft.channel==='pickup'?'<div class="full wizard-delivery-summary">'+
+      '<div>'+esc(draft.pickup.address||'Ubicación de recogida opcional')+'</div>'+
+      button(draft.locations.pickup.point||draft.pickup.address?'Cambiar ubicación':'Añadir ubicación','data-pickup-map','small')+'</div>':'';
     const fields='<div class="full">'+(list||empty('El pedido está vacío','Agrega al menos un platillo.','utensils'))+
         '<div class="tools wizard-review-tools">'+button('Agregar algo más','data-more','','plus')+
         (draft.items.length&&draft.diners<maxDiners?button('Agregar para otro cliente','data-other','','users'):'')+'</div>'+
         '<div class="wizard-total">'+(zone?'<span>Envío '+money(fee)+(adjustment?' ('+shownAdjustment(adjustment)+')':'')+'</span>':'')+
-        '<strong>Total estimado '+money(total)+'</strong></div></div>'+customer+
+        '<strong>Total estimado '+money(total)+'</strong></div></div>'+customer+pickup+
       field('method','Método previsto',draft.general.method,{list:methods,required:true})+
       field('attendant_id','Mesero',draft.general.attendant_id,{list:[['','Sin asignar'],...staff.map(row=>[row.id,row.name])]})+
       field('notes','Notas del pedido',draft.general.notes,{type:'textarea',full:true});
@@ -289,12 +372,14 @@ export function newOrderWizard(ctx,{products,tables,zones,staff,tableId}) {
     changeStep(host.querySelector('[data-more]'),()=>showCatalog(true));
     changeStep(host.querySelector('[data-other]'),()=>showCatalog(true,Math.max(2,draft.diners+1)));
     changeStep(host.querySelector('[data-edit-delivery]'),()=>showDelivery(true));
+    changeStep(host.querySelector('[data-pickup-map]'),()=>showMap(true));
     submit(form,async()=>{
       saveReviewDraft();
-      const delivery=draft.channel==='delivery'?draft.delivery:{};
-      const payload={...draft.general,...delivery,channel:draft.channel,table_id:draft.table?.id??null,
+      const location=draft.locations[draft.channel];
+      const address=location?draft[draft.channel]:{};
+      const payload={...draft.general,...address,channel:draft.channel,table_id:draft.table?.id??null,
         expected_delivery_fee_cents:zone?.fee_cents,
-        delivery_map_url:draft.channel==='delivery'&&draft.point?googleMapsPin(...draft.point):delivery.delivery_map_url,
+        delivery_map_url:location?.point?googleMapsPin(...location.point):address.delivery_map_url,
         items:draft.items.map(row=>row.item)};
       const key=JSON.stringify(payload);
       if (lastPayload&&lastPayload!==key) requestId=crypto.randomUUID();

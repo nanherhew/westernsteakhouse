@@ -5,7 +5,7 @@ import { seedIdentity } from '../server/auth.js';
 import { configFromEnv } from '../server/config.js';
 import { migrate, openDatabase } from '../server/db.js';
 
-export async function harness(configOverrides = {}) {
+export async function harness(configOverrides = {}, {fetchAddress} = {}) {
   const server=createServer();
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port;
@@ -18,7 +18,7 @@ export async function harness(configOverrides = {}) {
   migrate(db);
   seedIdentity(db,config);
   const credentials=new Map();
-  const app=createApp(db,config,{verifyGoogle:async credential=>{
+  const app=createApp(db,config,{fetchAddress,verifyGoogle:async credential=>{
     if(!credentials.has(credential))throw new Error('Credencial de prueba desconocida.');
     return credentials.get(credential);
   }});
