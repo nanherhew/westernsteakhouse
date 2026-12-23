@@ -16,6 +16,8 @@ En **Configuración**, abre **Zonas de entrega** o **Auditoría reciente** cuand
 
 Una Point configurada recibe la comanda al aceptar un pedido y el ticket de venta al marcarlo **Listo**. El ticket indica las cantidades, los precios unitarios y por partida, el subtotal, el envío y el total. Abre el detalle del pedido para usar **Imprimir comanda** o **Imprimir ticket**. El ticket está disponible desde que el pedido queda listo.
 
+Los impresos de entrega muestran la dirección escrita, la colonia y las referencias. El enlace del pin de Google Maps se consulta en el detalle del pedido.
+
 ## Tickets y lealtad
 
 En **Compras → Leer ticket**, elige una foto JPG o PNG, ajusta giro, recorte o contraste y revisa la lectura. Comprueba cantidades, costos e impuestos en el formulario antes de guardar. El modo manual funciona sin el OCR.

@@ -200,11 +200,12 @@ test('Imprimir comanda envía una copia a la Point sin duplicar una solicitud',a
   assert.equal(sent[1].key,requestId);
   assert.equal(sent[1].content.replace('{b}REIMPRESIÓN{/b}{br}',''),sent[0].content);
   assert.match(sent[1].content,/\{b\}ENTREGA\{\/b\}.*Dirección: Calle de prueba 4.*Colonia \/ zona: Colonia de prueba.*C\.P\. 86500.*Referencias: Portón negro, junto al parque/);
-  assert.ok(sent[1].content.includes('{qr}'+map+'{/qr}'));
+  for(const {content} of sent) assert.doesNotMatch(content,/\{qr\}|GOOGLE MAPS|maps\.app\.goo\.gl|PedidoPrueba/);
   for(const row of app.db.prepare('SELECT content FROM point_print_jobs').all()){
     assert.doesNotMatch(row.content,/Calle de prueba|Portón negro|PedidoPrueba/);
   }
   const detail=(await order.detail()).body;
+  assert.equal(detail.delivery_map_url,map);
   assert.equal(detail.state,'accepted');
   assert.equal(detail.version,2);
   assert.equal(app.db.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='reprint'").get().count,1);
@@ -215,7 +216,9 @@ test('Listo imprime el ticket de venta con importes y mantiene independiente la 
   t.after(app.close);
   const {call}=await app.login();
   const {body:zone}=await call('/delivery-zones','POST',{name:'Zona para ticket',fee_cents:3500});
-  const order=await orderFixture(app,{channel:'delivery',table_id:null,delivery_zone_id:zone.id,delivery_fee_adjustment_cents:-500});
+  const map='https://www.google.com/maps/search/?api=1&query=17.985819%2C-93.389070';
+  const order=await orderFixture(app,{channel:'delivery',table_id:null,delivery_zone_id:zone.id,delivery_fee_adjustment_cents:-500,
+    delivery_map_url:map,delivery_reference:'Portón rojo '+map});
   assert.equal((await order.transition('accepted')).status,200);
   assert.equal((await order.print(undefined,'ticket')).status,409);
   const kitchen='/kitchen/'+order.id+'/state';
@@ -244,6 +247,8 @@ test('Listo imprime el ticket de venta con importes y mantiene independiente la 
   assert.match(sent[0],/Comanda #\d+.*2 x Taco de bistec/);
   assert.doesNotMatch(sent[0],/\$26\.00|TOTAL/);
   assert.match(sent[1],/Ticket #\d+.*2 x Taco de bistec.*\$26\.00 c\/u = \$52\.00.*Subtotal: \$52\.00.*Envío: \$30\.00.*TOTAL: \$82\.00/);
+  assert.match(sent[1],/ENTREGA.*Dirección: Calle de prueba 4.*Referencias: Portón rojo\{br\}/);
+  for(const content of sent) assert.doesNotMatch(content,/\{qr\}|GOOGLE MAPS|google\.com\/maps|17\.985819/);
   assert.equal((await order.detail()).body.ticket_print,'printed');
   const request=randomUUID();
   assert.equal((await order.print(request,'ticket')).status,202);

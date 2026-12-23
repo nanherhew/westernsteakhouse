@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { deliveryMapUrl } from '../public/order-location.js';
+import { isGoogleMapsLink } from '../public/order-location.js';
 import { dinerLabel, groupOrderItems } from '../public/order-diners.js';
 
 const api = 'https://api.mercadopago.com/terminals/v1';
@@ -20,10 +20,17 @@ function printable(value) {
   return String(value ?? '').replaceAll('{','(').replaceAll('}',')').replace(/[\s\p{Cc}]+/gu,' ').trim();
 }
 
+function deliveryText(value) {
+  return printable(String(value ?? '').replace(/https?:\/\/[^\s{}<>"']+/giu,match=>{
+    const url=match.replace(/[),.;\]]+$/u,'');
+    return isGoogleMapsLink(url.replace(/^http:/i,'https:')) ? match.slice(url.length) : match;
+  }));
+}
+
 function contactLines(order,legacy=false) {
   const name = printable(order.contact_name);
   const phone = printable(order.phone);
-  const address = printable(order.address);
+  const address = order.channel==='delivery' ? deliveryText(order.address) : printable(order.address);
   const details = [
     name && 'A nombre de: ' + name,
     phone && 'Teléfono: ' + phone,
@@ -32,11 +39,8 @@ function contactLines(order,legacy=false) {
   if (!legacy && order.channel==='delivery') {
     const zoneName = printable(order.delivery_zone_name);
     const zip = printable(order.delivery_postal_code);
-    const reference = printable(order.delivery_reference);
-    const mapUrl = deliveryMapUrl(order);
+    const reference = deliveryText(order.delivery_reference);
     details.push(zoneName && 'Colonia / zona: '+zoneName,zip && 'C.P. '+zip,reference && 'Referencias: '+reference);
-    // Keep the QR readable on the narrow ticket. The full link remains in the order detail.
-    if (mapUrl && mapUrl.length<=480) details.push('{br}{center}{b}UBICACIÓN EN GOOGLE MAPS{/b}{/center}','{qr}'+mapUrl+'{/qr}');
   }
   const lines = details.filter(Boolean).map(line => line + lineBreak).join('');
   return lines && !legacy ? section(order.channel==='delivery'?'ENTREGA':'DATOS DEL CLIENTE')+lines : lines;
@@ -209,7 +213,7 @@ export async function processPointPrint(db,printer,{ fetchPoint=fetch, now=Date.
     let content = job.content;
     const placeholder = [contactPlaceholder,legacyContactPlaceholder].find(value=>content.endsWith(value));
     if (placeholder) {
-      const order = db.prepare(`SELECT o.channel,o.contact_name,o.phone,o.address,o.delivery_reference,o.delivery_map_url,
+      const order = db.prepare(`SELECT o.channel,o.contact_name,o.phone,o.address,o.delivery_reference,
         z.name AS delivery_zone_name,z.postal_code AS delivery_postal_code FROM orders o
         LEFT JOIN delivery_zones z ON z.id=o.delivery_zone_id AND z.branch_id=o.branch_id WHERE o.id=?`).get(job.order_id);
       content = content.slice(0,-placeholder.length) + contactLines(order,placeholder===legacyContactPlaceholder);

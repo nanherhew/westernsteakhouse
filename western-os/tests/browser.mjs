@@ -207,7 +207,7 @@ try{
     if(url.endsWith('/actions')) {
       const content=JSON.parse(options.body).content;
       assert.match(content,/Mesero: Ana.*PLATILLOS.*Tacos de prueba · Bistec.*ENTREGA.*Referencias: Portón negro/);
-      assert.ok(content.includes('{qr}'+mapUrl+'{/qr}'));
+      assert.doesNotMatch(content,/\{qr\}|GOOGLE MAPS|google\.com\/maps/);
       return Response.json({ id:'action-browser',status:'created' },{ status:201 });
     }
     return Response.json({ status:'processed' });
@@ -445,8 +445,9 @@ try{
     return Response.json({id:'map-ticket',status:'created'},{status:201});
   };
   await processPointPrint(app.db,app.config.pointPrinter,{now:capture,fetchPoint:fetchMapTicket});
-  assert.ok(deliveredTicket?.includes('{qr}'+pin+'{/qr}'));
-  console.log('Captura móvil por pasos, ubicación de mesa, clientes, salsas, reparto y link exacto del pin en Point verificados en Chromium.');
+  assert.match(deliveredTicket,/ENTREGA.*Dirección: Calle del mapa 12.*Referencias: Portón rojo/);
+  assert.doesNotMatch(deliveredTicket,/\{qr\}|GOOGLE MAPS|google\.com\/maps/);
+  console.log('Captura móvil y envío a Point con la dirección escrita y el pin reservado al panel.');
 
   app.db.prepare("UPDATE orders SET created_at='2024-12-16 04:45:00' WHERE id=2").run();
   app.db.prepare("UPDATE orders SET created_at='2024-12-16 04:15:00' WHERE id=3").run();

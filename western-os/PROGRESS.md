@@ -161,3 +161,7 @@ Pasaron 27 pruebas de Node.js y Chromium en ocho resoluciones. Se verificó el b
 En **Personal**, se puede editar o quitar a una persona. La baja retira su ficha y la excluye de las asignaciones nuevas. Las comandas conservan el nombre registrado al asignarlas.
 
 Se verificaron la migración sobre una base previa, 28 pruebas de Node.js y el recorrido de Chromium en ocho resoluciones, incluida la eliminación de las filas en ambas secciones.
+
+## Ubicación privada en entregas
+
+La Point imprime la dirección escrita, colonia, código postal y referencias de entrega. El pin de Google Maps se consulta en el detalle del pedido. Se retiró el QR de las comandas y tickets y se filtran los enlaces de Google Maps pegados en los campos de dirección y referencia al imprimir.
