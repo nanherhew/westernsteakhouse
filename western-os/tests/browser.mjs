@@ -283,7 +283,7 @@ try{
   const fetchReceipt=async(url,options)=>{
     if(url.endsWith('/actions')){
       const content=JSON.parse(options.body).content;
-      assert.match(content,/Ticket #1.*\$109\.50 c\/u = \$219\.00.*Envío: \$10\.00.*TOTAL: \$229\.00/);
+      assert.match(content,/Folio: 1.*Cant\. +Descripción +Importe.*2 +Tacos de prueba +\$219\.00.*\$109\.50 c\/u.*Envío: +\$10\.00.*TOTAL: \$229\.00/);
       return Response.json({id:'action-browser-receipt',status:'created'},{status:201});
     }
     return fetchEdit(url,options);

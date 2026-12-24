@@ -9,11 +9,15 @@ const leaseLength = 30_000;
 const retryDelay = 5_000;
 const pollDelay = 2_000;
 const lineBreak = '{br}';
+const receiptWidth = 32;
+const receiptQuantityWidth = 6;
+const printRule = '-'.repeat(receiptWidth);
 const legacyContactPlaceholder = '{contact}';
 const contactPlaceholder = '{contact-details}';
-const section = label => '--------------------------------'+lineBreak+'{b}'+label+'{/b}'+lineBreak;
+const section = label => printRule+lineBreak+'{b}'+label+'{/b}'+lineBreak;
 const currency = new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'});
 const money = cents => currency.format(cents/100);
+const center = line => '{center}' + line + '{/center}';
 export const printKinds = ['comanda','ticket'];
 
 function printable(value) {
@@ -46,6 +50,76 @@ function contactLines(order,legacy=false) {
   return lines && !legacy ? section(order.channel==='delivery'?'ENTREGA':'DATOS DEL CLIENTE')+lines : lines;
 }
 
+function receiptHeader(db,order,zone,attendant) {
+  const ready = db.prepare("SELECT created_at FROM order_history WHERE order_id=? AND state='ready' ORDER BY id LIMIT 1").get(order.id);
+  const date = new Date((ready?.created_at ?? order.created_at).replace(' ','T')+'Z');
+  const calendar = new Intl.DateTimeFormat('es-MX',{ day:'2-digit',month:'2-digit',year:'numeric',timeZone:zone });
+  const clock = new Intl.DateTimeFormat('es-MX',{ hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:zone });
+  const table = order.table_id ? db.prepare('SELECT name FROM restaurant_tables WHERE id=? AND branch_id=?')
+    .get(order.table_id,order.branch_id) : null;
+  const label = order.channel==='dine-in' ? 'Cuenta de mesa' : channels[order.channel];
+  return [
+    center('Folio: ' + order.id),
+    center(clock.format(date) + ', ' + calendar.format(date)),
+    attendant && center('Atendió: ' + attendant),
+    table && center('Mesa: ' + printable(table.name)),
+    center('{b}'+label+'{/b}')
+  ];
+}
+
+function wrapReceiptLine(text,width,continuedWidth=width) {
+  const lines = [];
+  let characters = [...text];
+  while (characters.length>width) {
+    const space = characters.slice(0,width+1).lastIndexOf(' ');
+    const end = space>0 ? space : width;
+    lines.push(characters.slice(0,end).join(''));
+    characters = characters.slice(end+(space>0 ? 1 : 0));
+    width = continuedWidth;
+  }
+  return [...lines,characters.join('')];
+}
+
+function receiptRow(quantity,description,amount,width) {
+  const descriptionWidth = receiptWidth - receiptQuantityWidth - 1 - width;
+  return String(quantity).padEnd(receiptQuantityWidth) + description
+    + ' '.repeat(descriptionWidth-[...description].length+1) + amount.padStart(width);
+}
+
+function receiptItem(item,amount,width) {
+  const indent = ' '.repeat(receiptQuantityWidth);
+  const continuedWidth = receiptWidth - receiptQuantityWidth;
+  const [description,...continued] = wrapReceiptLine(printable(item.name),continuedWidth-1-width,continuedWidth);
+  const notes = printable(item.notes);
+  return [
+    receiptRow(item.quantity,description,amount,width),
+    ...continued.map(line => indent+line),
+    ...(item.quantity>1 ? [indent+money(item.price_cents)+' c/u'] : []),
+    ...(notes ? wrapReceiptLine('Nota: '+notes,continuedWidth).map(line=>indent+line) : [])
+  ].join(lineBreak)+lineBreak;
+}
+
+function receiptTotals(order,subtotal) {
+  const amountLine = (label,cents) => {
+    const amount = money(cents);
+    return label.padEnd(receiptWidth-amount.length) + amount;
+  };
+  const amount = money(order.total_cents);
+  const total = 'TOTAL: ' + amount;
+  const large = text => center('{w}{b}'+text+'{/b}{/w}');
+  let highlighted = large(total);
+  if (total.length>receiptWidth/2) {
+    const formatted = amount.length<=receiptWidth/2 ? large(amount) : center('{b}'+amount+'{/b}');
+    highlighted = center('{b}TOTAL{/b}')+lineBreak+formatted;
+  }
+  return [
+    printRule,
+    amountLine('Subtotal:',subtotal),
+    order.channel==='delivery' && amountLine('Envío:',order.fee_cents),
+    highlighted
+  ].filter(Boolean).join(lineBreak)+lineBreak;
+}
+
 function printParts(db,order,zone,{ kind,updated,reprint }) {
   const receipt = kind==='ticket';
   const clock = new Intl.DateTimeFormat('es-MX',{ hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:zone });
@@ -59,14 +133,16 @@ function printParts(db,order,zone,{ kind,updated,reprint }) {
   const editor = printable(edit?.editor_name);
   const header = [
     '{center}{b}WESTERN STEAK HOUSE{/b}{/center}',
-    '{center}{w}' + (receipt?'Ticket':'Comanda') + ' #' + order.id + '{/w}{/center}',
-    '{center}{b}'+channels[order.channel]+'{/b}{/center}',
+    ...(receipt ? receiptHeader(db,order,zone,attendant || acceptedBy) : [
+      '{center}{w}Comanda #' + order.id + '{/w}{/center}',
+      '{center}{b}'+channels[order.channel]+'{/b}{/center}'
+    ]),
     reprint ? '{b}REIMPRESIÓN{/b}' : '',
     edit ? (receipt?'{b}TICKET ACTUALIZADO{/b}':'{b}COMANDA ACTUALIZADA{/b}') : '',
-    acceptance ? 'Aceptado a las ' + time(acceptance.created_at) + (acceptedBy ? ' / ' + acceptedBy : '') : '',
+    !receipt && acceptance ? 'Aceptado a las ' + time(acceptance.created_at) + (acceptedBy ? ' / ' + acceptedBy : '') : '',
     edit ? 'Cambio a las ' + time(edit.edited_at) + (editor ? ' / ' + editor : '') : '',
     edit ? 'Motivo: ' + printable(edit.reason) : '',
-    attendant && attendant!==acceptedBy ? 'Mesero: ' + attendant : ''
+    !receipt && attendant && attendant!==acceptedBy ? 'Mesero: ' + attendant : ''
   ].filter(Boolean).join(lineBreak) + lineBreak;
   const items = db.prepare('SELECT name,quantity,price_cents,notes,diner_number FROM order_items WHERE order_id=? ORDER BY id').all(order.id);
   const separated = items.some(item=>item.diner_number!==null);
@@ -74,7 +150,10 @@ function printParts(db,order,zone,{ kind,updated,reprint }) {
   const parts = [];
   let body = '';
   // Leave room for the part label in long orders.
-  const itemsHeading = section('PLATILLOS');
+  const amountWidth = receipt ? Math.max(9,...items.map(item=>money(item.quantity*item.price_cents).length)) : 0;
+  const itemsHeading = receipt
+    ? lineBreak+'{b}'+receiptRow('Cant.','Descripción','Importe',amountWidth)+'{/b}'+lineBreak+printRule+lineBreak
+    : section('PLATILLOS');
   const bodyLimit = 4096 - header.length - itemsHeading.length - 32;
   let subtotal = 0;
   for (const [number,group] of groupOrderItems(items)) {
@@ -83,8 +162,8 @@ function printParts(db,order,zone,{ kind,updated,reprint }) {
     for (const item of group) {
       const lineTotal = item.quantity*item.price_cents;
       subtotal += lineTotal;
-      const block = '{b}' + item.quantity + ' x ' + printable(item.name) + '{/b}' + lineBreak +
-        (receipt ? '  '+money(item.price_cents)+' c/u = '+money(lineTotal)+lineBreak : '') +
+      const block = receipt ? receiptItem(item,money(lineTotal),amountWidth) :
+        '{b}' + item.quantity + ' x ' + printable(item.name) + '{/b}' + lineBreak +
         (item.notes ? '  Nota: ' + printable(item.notes) + lineBreak : '');
       if (body && body.length + prefix.length + block.length > bodyLimit) {
         parts.push({ items:body,footer:'' });
@@ -95,9 +174,7 @@ function printParts(db,order,zone,{ kind,updated,reprint }) {
       prefix = '';
     }
   }
-  const amounts = receipt ? section('IMPORTES')+'Subtotal: '+money(subtotal)+lineBreak+
-    (order.channel==='delivery'?'Envío: '+money(order.fee_cents)+lineBreak:'')+
-    '{b}TOTAL: '+money(order.total_cents)+'{/b}'+lineBreak : '';
+  const amounts = receipt ? receiptTotals(order,subtotal) : '';
   const contact = contactLines(order);
   if (body && body.length + amounts.length + contact.length > bodyLimit) {
     parts.push({ items:body,footer:'' });

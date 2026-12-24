@@ -14,7 +14,7 @@ Antes de confirmar el pin, usa **Buscar colonia o calle en Cárdenas** y ajusta 
 
 En **Configuración**, abre **Zonas de entrega** o **Auditoría reciente** cuando necesites consultar sus listas. **Cuentas autorizadas → Quitar autorización** retira el correo de la lista y cierra sus sesiones. Para recuperar el acceso, el propietario debe usar **Autorizar cuenta**. En **Personal**, usa **Editar** para actualizar el nombre, puesto o disponibilidad y **Quitar** para retirar a la persona del directorio y de las asignaciones nuevas.
 
-Una Point configurada recibe la comanda al aceptar un pedido y el ticket de venta al marcarlo **Listo**. El ticket indica las cantidades, los precios unitarios y por partida, el subtotal, el envío y el total. Abre el detalle del pedido para usar **Imprimir comanda** o **Imprimir ticket**. El ticket está disponible desde que el pedido queda listo.
+Una Point configurada recibe la comanda al aceptar un pedido y el ticket de venta al marcarlo **Listo**. El ticket muestra el folio, la fecha, quién atendió y la mesa cuando aplica. Las partidas aparecen en columnas de cantidad, descripción e importe, con el precio unitario si hay más de una pieza. Al pie aparecen el subtotal, el envío cuando corresponde y el total destacado. El ticket se imprime sin código QR ni código de barras. Desde el detalle del pedido puedes usar **Imprimir comanda** o **Imprimir ticket**.
 
 Los impresos de entrega muestran la dirección escrita, la colonia y las referencias. El enlace del pin de Google Maps se consulta en el detalle del pedido.
 

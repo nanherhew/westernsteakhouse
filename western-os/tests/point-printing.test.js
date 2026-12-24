@@ -246,15 +246,58 @@ test('Listo imprime el ticket de venta con importes y mantiene independiente la 
   assert.equal(sent.length,2);
   assert.match(sent[0],/Comanda #\d+.*2 x Taco de bistec/);
   assert.doesNotMatch(sent[0],/\$26\.00|TOTAL/);
-  assert.match(sent[1],/Ticket #\d+.*2 x Taco de bistec.*\$26\.00 c\/u = \$52\.00.*Subtotal: \$52\.00.*Envío: \$30\.00.*TOTAL: \$82\.00/);
+  assert.match(sent[1],/Folio: \d+.*Domicilio.*Cant\. +Descripción +Importe.*2 +Taco de bistec +\$52\.00.*\$26\.00 c\/u/);
+  assert.match(sent[1],/Subtotal: +\$52\.00.*Envío: +\$30\.00.*\{w\}\{b\}TOTAL: \$82\.00\{\/b\}\{\/w\}/);
   assert.match(sent[1],/ENTREGA.*Dirección: Calle de prueba 4.*Referencias: Portón rojo\{br\}/);
-  for(const content of sent) assert.doesNotMatch(content,/\{qr\}|GOOGLE MAPS|google\.com\/maps|17\.985819/);
+  for(const content of sent) assert.doesNotMatch(content,/\{(?:qr|barcode)\b|GOOGLE MAPS|google\.com\/maps|17\.985819/i);
   assert.equal((await order.detail()).body.ticket_print,'printed');
   const request=randomUUID();
   assert.equal((await order.print(request,'ticket')).status,202);
   assert.equal((await order.print(request,'ticket')).status,200);
   assert.equal((await order.print(request,'comanda')).status,409);
   assert.equal((await order.detail()).body.point_print,'printed');
+});
+
+test('el ticket de mesa alinea importes y conserva las descripciones largas',async t=>{
+  const app=await harness(printerConfig);
+  t.after(app.close);
+  const {call}=await app.login();
+  const {body:staff}=await call('/staff','POST',{name:'Ana Pérez',position:'Mesera',active:true,serves_orders:true});
+  const {body:product}=await call('/products','POST',{
+    name:'Hamburguesa doble Western con tocino',category:'Hamburguesas',price_cents:60250,available:true,published:true
+  });
+  const order=await orderFixture(app,{
+    attendant_id:staff.id,contact_name:'',phone:'',address:'',
+    items:[{product_id:product.id,quantity:2,notes:'Sin cebolla y con salsa aparte'}]
+  });
+  assert.equal((await order.transition('accepted')).status,200);
+  assert.equal((await order.transition('preparing',2)).status,200);
+  assert.equal((await order.transition('ready',3)).status,200);
+
+  const {content}=app.db.prepare("SELECT content FROM point_print_jobs WHERE order_id=? AND document_kind='ticket'").get(order.id);
+  const lines=content.split('{br}');
+  assert.deepEqual(lines.slice(0,2),[
+    '{center}{b}WESTERN STEAK HOUSE{/b}{/center}',
+    '{center}Folio: '+order.id+'{/center}'
+  ]);
+  assert.match(lines[2],/^\{center\}\d{2}:\d{2}, \d{2}\/\d{2}\/\d{4}\{\/center\}$/);
+  assert.deepEqual(lines.slice(3,6),[
+    '{center}Atendió: Ana Pérez{/center}',
+    '{center}Mesa: Terraza 4{/center}',
+    '{center}{b}Cuenta de mesa{/b}{/center}'
+  ]);
+  const plain=lines.map(line=>line.replace(/\{[^}]+\}/g,''));
+  const heading=plain.find(line=>line.startsWith('Cant.'));
+  const item=plain.find(line=>line.startsWith('2 '));
+  assert.match(heading,/^Cant\. +Descripción +Importe$/);
+  assert.match(item,/^2 +Hamburguesa +\$1,205\.00$/);
+  assert.equal(heading.length,32);
+  assert.equal(item.length,32);
+  assert.ok(plain.includes('      doble Western con tocino'));
+  assert.ok(plain.includes('      Nota: Sin cebolla y con'));
+  assert.ok(plain.includes('      salsa aparte'));
+  assert.deepEqual(lines.slice(-2),['{center}{w}{b}TOTAL: $1,205.00{/b}{/w}{/center}','']);
+  assert.doesNotMatch(content,/\{(?:qr|barcode)\b/i);
 });
 
 test('los clientes de un mismo folio se conservan al editar y se distinguen en Cocina y en la Point',async t=>{

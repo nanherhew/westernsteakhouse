@@ -165,3 +165,9 @@ Se verificaron la migración sobre una base previa, 28 pruebas de Node.js y el r
 ## Ubicación privada en entregas
 
 La Point imprime la dirección escrita, colonia, código postal y referencias de entrega. El pin de Google Maps se consulta en el detalle del pedido. Se retiró el QR de las comandas y tickets y se filtran los enlaces de Google Maps pegados en los campos de dirección y referencia al imprimir.
+
+## Formato del ticket de venta
+
+El ticket de la Point muestra folio, fecha y hora de Listo, quién atendió y la mesa si corresponde. Las columnas muestran cantidad, descripción e importe. Los nombres largos continúan en la línea siguiente y el total se destaca al pie. El ticket no incluye códigos QR ni de barras.
+
+Pasaron 29 pruebas de Node.js y el recorrido de Chromium en ocho resoluciones. Se verificó el contenido que recibe una Point simulada para los tickets de mesa y domicilio. Queda por comprobar la impresión en papel en la terminal del restaurante.
