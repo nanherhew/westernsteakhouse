@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 350 180" fill="#aa321e">
+<defs>
+ <pattern id="half" width="4" height="4" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.65" fill="#bc4027"/></pattern>
+ <pattern id="hatch" width="4" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(33)"><path d="M0 0V7" stroke="#f8edda" stroke-width="1"/></pattern>
+ <path id="rock" d="M0 157l32-17 28-7 34-24 16-3 21-22 15 7 20-15 24 8 8 15 9 3 19 23 16-3 12 9 21 4 22 12 23 1 25 12H0Z"/>
+ <path id="spines" d="M243 151l-2-64q-23-3-24-21l-1-20q5-10 10 0l2 20q2 8 12 8l-2-57q6-15 13 0l2 38q12-1 12-12l1-14q6-9 10 1v18q-1 16-23 20l3 85Z"/>
+ <g id="cactus"><use href="#spines"/><path stroke="#f6ecda" stroke-width="1" fill="none" d="M241 19l5 126m0-130 5 130m-30-97 2 17q2 14 18 15m13-19q17-1 17-21v-9"/></g>
+ <path id="star" d="M0 -9 2 -2 8 0 2 2 0 9 -2 2 -8 0 -2 -2Z"/>
+</defs>
+<circle cx="145" cy="89" r="71" fill="url(#half)"/>
+<g fill="#f6ecda"><path d="M64 69h97l-70 4h-38zm40 12h120l-8 5zM38 101h91l-91 6zm89-50h98l-27 3z"/></g>
+<use href="#rock" fill="#f6ecda" stroke="#aa321e" stroke-width="2"/>
+<path d="M10 156l45-17 37-26-19 25 38-28-14 22 34-45-10 27 20-19-8 22 33-40-17 42 24-26 4 16 12 5-11-25 15 8 32 33 17-5 12 12 73 20Z"/>
+<use href="#rock" fill="url(#hatch)"/>
+<use href="#cactus"/><use href="#cactus" transform="translate(160 80) scale(.5)"/><use href="#cactus" transform="translate(179 89) scale(-.44 .44)"/>
+<use href="#star" x="61" y="56"/><use href="#star" x="205" y="18"/><use href="#star" x="309" y="45"/>
+<path d="M3 160q123-7 194-3l146 4-74 3-111-2-74 4-58-3zm28 12 123-3-48 5zm118-4 167 2-57 5z"/>
+</svg>
