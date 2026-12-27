@@ -300,8 +300,8 @@ try{
   const fetchReceipt=async(url,options)=>{
     if(url.endsWith('/actions')){
       const payload=JSON.parse(options.body);
-      assert.equal(payload.config.point.subtype,'image');
-      assert.equal(Buffer.from(payload.content,'base64').subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+      assert.equal(payload.config.point.subtype,'custom');
+      assert.match(payload.content,/TOTAL:/);
       const content=app.db.prepare("SELECT content FROM point_print_jobs WHERE order_id=1 AND document_kind='ticket' ORDER BY id DESC LIMIT 1").get().content;
       assert.match(content,/Folio: 1.*Cant\. +Descripción +Importe.*2 +Tacos de prueba +\$219\.00.*\$109\.50 c\/u.*Envío: +\$10\.00.*TOTAL: \$229\.00/);
       return Response.json({id:'action-browser-receipt',status:'created'},{status:201});
@@ -543,8 +543,6 @@ try{
   await admin.goto(app.origin+'/admin#ajustes');
   await admin.getByText('Ticket de venta',{exact:true}).click();
   await admin.getByRole('button',{name:'Editar ticket',exact:true}).click();
-  const previewLogo=dialog.getByRole('img',{name:'Western Steak House',exact:true});
-  assert.ok(await previewLogo.evaluate(img=>img.complete&&img.naturalWidth>0));
   const counts=()=>JSON.stringify(['orders','payments','financial_transactions','inventory_movements'].map(table=>app.db.prepare('SELECT COUNT(*) n FROM '+table).get().n));
   const beforeTest=counts();
   await dialog.getByRole('button',{name:'Imprimir TICKET de prueba en Point',exact:true}).click();
@@ -553,7 +551,7 @@ try{
   const fetchTest=async(url,options)=>{
     if(url.includes('/list?')) return Response.json({data:{terminals:[{id:'NEWLAND_N950__TEST1421',operating_mode:'PDV'}]}});
     if(options.method==='POST') {
-      assert.equal(JSON.parse(options.body).config.point.subtype,'image');
+      assert.equal(JSON.parse(options.body).config.point.subtype,'custom');
       return Response.json({id:'ticket-test-logo'});
     }
     return Response.json({status:'processed'});
@@ -564,7 +562,7 @@ try{
   await dialog.locator('[data-test-status]').filter({hasText:'Impresión confirmada por Point'}).waitFor();
   assert.equal(counts(),beforeTest);
   assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
-  console.log('Ticket de prueba con logo desde el editor móvil; comanda separada y sin movimientos de venta.');
+  console.log('Ticket de prueba de texto desde el editor móvil; comanda separada y sin movimientos de venta.');
   assert.deepEqual(failures,[]);
 }finally{
   await browser?.close();

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {harness} from './harness.js';
 import {processPointPrint} from '../server/point-printing.js';
-import {ticketImage} from '../server/ticket-image.js';
+
 
 test('Point expired libera la cola antes del plazo local sin reenviar la impresión vencida',async t=>{
  const app=await harness({MERCADO_PAGO_POINT_ACCESS_TOKEN:'mock-token',MERCADO_PAGO_POINT_TERMINAL_SUFFIX:'1421'});t.after(app.close);
@@ -37,12 +37,12 @@ test('prueba ficticia idempotente llega a Point sin crear ventas ni pagos',async
  assert.equal((await call('/ticket-settings/print-test','POST',{...data,request_id:randomUUID()})).status,429);
  const queued=app.db.prepare('SELECT content FROM point_test_jobs WHERE id=?').get(first.body.id).content;
  assert.match(queued,/PEDIDO FICTICIO.*ENCABEZADO DE PRUEBA.*TOTAL:.*SIN VALOR DE VENTA/);
- const expectedImage=await ticketImage(queued);
+
  let calls=0;
  const fetchPoint=async(url,options)=>{
   if(url.includes('/list?'))return Response.json({data:{terminals:[{id:'terminal-1421',operating_mode:'PDV'}]}});
   if(options.method==='POST'){
-   calls++;const body=JSON.parse(options.body);assert.equal(body.content,expectedImage);assert.equal(body.config.point.subtype,'image');assert.equal(body.type,'print');
+   calls++;const body=JSON.parse(options.body);assert.equal(body.content,queued);assert.equal(body.config.point.subtype,'custom');assert.equal(body.type,'print');
    assert.equal(options.headers['X-Idempotency-Key'],data.request_id);
    if(calls===1)throw new Error('Respuesta perdida después de aceptar la impresión');
    return Response.json({id:'action-test'});

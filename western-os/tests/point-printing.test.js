@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { processPointPrint } from '../server/point-printing.js';
-import {ticketImage} from '../server/ticket-image.js';
+
 import { importWesternMenu } from '../server/western-menu.js';
 import { harness,ingredient,recipe } from './harness.js';
 
@@ -252,7 +252,7 @@ test('Listo imprime el ticket de venta con importes y mantiene independiente la 
   assert.match(stored,/Folio: \d+.*Domicilio.*Cant\. +Descripción +Importe.*2 +Taco de bistec +\$52\.00.*\$26\.00 c\/u/);
   assert.match(stored,/Subtotal: +\$52\.00.*Envío: +\$30\.00.*\{w\}\{b\}TOTAL: \$82\.00\{\/b\}\{\/w\}/);
   const delivered=stored.replace('{contact-details}','--------------------------------{br}{b}ENTREGA{/b}{br}A nombre de: Cliente de prueba{br}Teléfono: 9931112222{br}Dirección: Calle de prueba 4{br}Colonia / zona: Zona para ticket{br}Referencias: Portón rojo{br}');
-  assert.equal(sent[1],await ticketImage(delivered));
+  assert.equal(sent[1],delivered);
   for(const content of sent) assert.doesNotMatch(content,/\{(?:qr|barcode)\b|GOOGLE MAPS|google\.com\/maps|17\.985819/i);
   assert.equal((await order.detail()).body.ticket_print,'printed');
   const request=randomUUID();

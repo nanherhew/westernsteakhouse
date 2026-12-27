@@ -587,8 +587,8 @@ async function settings(ctx) {
       field('show_contact','Mostrar datos del cliente y entrega',values.show_contact,{type:'checkbox'})+
       field('show_notes','Mostrar notas de cada platillo',values.show_notes,{type:'checkbox'})+
       '<p class="full">Se aplica a los próximos tickets y reimpresiones. El folio, los platillos, los importes y el total aparecen siempre.</p>'+
-      '<div class="full"><strong>Vista previa de ejemplo</strong><img src="/assets/logo-western.png" alt="Western Steak House" style="display:block;width:160px;max-width:100%;margin:12px auto;filter:brightness(0)"><pre data-ticket-preview style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></div>'+
-      '<p class="full">El ticket de prueba incluye logo, precios y total. No es una comanda de cocina y no registra una venta.</p>'+
+      '<div class="full"><strong>Vista previa de ejemplo</strong><pre data-ticket-preview style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></div>'+
+      '<p class="full">El ticket de prueba incluye precios y total. No es una comanda de cocina y no registra una venta.</p>'+
       button('Restablecer valores iniciales','type="button" data-ticket-reset')+button('Imprimir TICKET de prueba en Point','type="button" data-ticket-test')+'<p class="full" data-test-status role="status"></p>',
       form=>ctx.api('/ticket-settings',{method:'PUT',data:read(form)}),ctx.reload);
     function read(form){return {heading:form.elements.heading.value,message:form.elements.message.value,
@@ -602,7 +602,7 @@ async function settings(ctx) {
     const testStatus=form.querySelector('[data-test-status]');
     testButton.onclick=async()=>{
       if(!form.reportValidity())return;
-      testButton.disabled=true;testStatus.textContent='Enviando ticket de prueba con logo a la Point…';
+      testButton.disabled=true;testStatus.textContent='Enviando ticket de prueba a la Point…';
       try{
         const job=await ctx.api('/ticket-settings/print-test',{method:'POST',data:{request_id:testKey,settings:read(form)}});
         testKey=crypto.randomUUID();
