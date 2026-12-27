@@ -181,3 +181,7 @@ Pasaron 37 pruebas de Node y Chromium en ocho tamaños. Se probaron WhatsApp, re
 ## Logo proporcionado por el restaurante
 
 Se conserva el PNG original de LOGO COLOR.zip en la marca de portada, pie, carta, acceso, panel, páginas de clientes e icono de instalación. La carta usa fondo oscuro tras el logo para conservar contraste. El contenido de impresión Point actual es texto y requiere otra integración para imprimir imágenes. Se elimina la validación sudo -v que pedía contraseña al actualizar.
+
+## Edición del ticket desde Configuración
+
+Gerencia y propietario pueden editar encabezado, mensaje final, datos de contacto y notas de partidas en Ticket de venta. Vista previa ilustrativa, restablecimiento de valores y guardado persistente por sucursal con auditoría. Se conserva la comanda operativa y se aplican los cambios al generar próximos tickets o reimpresiones. Los textos se escapan antes de enviar a Point. Pasaron las 37 pruebas existentes, una prueba adicional de configuración y autorización, el recorrido Chromium en ocho tamaños y una comprobación del editor móvil con guardado. La vista previa es ilustrativa y la impresión física sigue pendiente.

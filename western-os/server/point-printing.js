@@ -1,3 +1,4 @@
+import {ticketSettings} from './ticket-settings.js';
 import { randomUUID } from 'node:crypto';
 import { isGoogleMapsLink } from '../public/order-location.js';
 import { dinerLabel, groupOrderItems } from '../public/order-diners.js';
@@ -122,6 +123,7 @@ function receiptTotals(order,subtotal) {
 
 function printParts(db,order,zone,{ kind,updated,reprint }) {
   const receipt = kind==='ticket';
+  const settings=ticketSettings(db,order.branch_id);
   const clock = new Intl.DateTimeFormat('es-MX',{ hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:zone });
   const time = value => clock.format(new Date(value.replace(' ','T')+'Z'));
   const acceptance = db.prepare(`SELECT h.created_at,u.name FROM order_history h LEFT JOIN users u ON u.id=h.user_id
@@ -132,7 +134,7 @@ function printParts(db,order,zone,{ kind,updated,reprint }) {
   const attendant = printable(order.attendant_name);
   const editor = printable(edit?.editor_name);
   const header = [
-    '{center}{b}WESTERN STEAK HOUSE{/b}{/center}',
+    '{center}{b}'+(receipt?deliveryText(settings.heading):'WESTERN STEAK HOUSE')+'{/b}{/center}',
     ...(receipt ? receiptHeader(db,order,zone,attendant || acceptedBy) : [
       '{center}{w}Comanda #' + order.id + '{/w}{/center}',
       '{center}{b}'+channels[order.channel]+'{/b}{/center}'
@@ -163,7 +165,7 @@ function printParts(db,order,zone,{ kind,updated,reprint }) {
     for (const item of group) {
       const lineTotal = item.quantity*item.price_cents;
       subtotal += lineTotal;
-      const block = receipt ? receiptItem(item,money(lineTotal),amountWidth) :
+      const block = receipt ? receiptItem(settings.show_notes?item:{...item,notes:''},money(lineTotal),amountWidth) :
         '{b}' + item.quantity + ' x ' + printable(item.name) + '{/b}' + lineBreak +
         (item.notes ? '  Nota: ' + deliveryText(item.notes) + lineBreak : '');
       if (body && body.length + prefix.length + block.length > bodyLimit) {
@@ -176,13 +178,14 @@ function printParts(db,order,zone,{ kind,updated,reprint }) {
     }
   }
   const amounts = receipt ? receiptTotals(order,subtotal) : '';
-  const contact = contactLines(order);
-  if (body && body.length + amounts.length + contact.length > bodyLimit) {
+  const contact = receipt&&!settings.show_contact?'':contactLines(order);
+  const message=receipt&&settings.message?center(deliveryText(settings.message))+lineBreak:'';
+  if (body && body.length + amounts.length + contact.length + message.length > bodyLimit) {
     parts.push({ items:body,footer:'' });
     body = '';
   }
   // Keep contact information in the order record and read it before sending the last part.
-  parts.push({ items:body,footer:amounts + (contact ? contactPlaceholder : '') });
+  parts.push({ items:body,footer:amounts + message + (contact ? contactPlaceholder : '') });
   return parts.map(({items,footer},index) => header +
     (parts.length > 1 ? 'Parte ' + (index + 1) + '/' + parts.length + lineBreak : '') +
     (items?itemsHeading:'') + items + footer);

@@ -561,7 +561,7 @@ async function settings(ctx) {
   ]);
   if(!ctx.active())return;
   ctx.host.innerHTML=head('Configuración','Administra la sucursal y el acceso del personal.')+
-    (setup?panel('Mesas',button('Nueva mesa','data-table','','plus')+table(['Nombre','Área','Capacidad','Posición','Acciones'],tables.map(row=>[
+    (setup?settingsPanel('Ticket de venta',button('Editar ticket','data-ticket-settings','','edit'))+panel('Mesas',button('Nueva mesa','data-table','','plus')+table(['Nombre','Área','Capacidad','Posición','Acciones'],tables.map(row=>[
       esc(row.name),esc(row.area),row.seats,row.plan_column?'Fila '+row.plan_row+' · Columna '+row.plan_column:'Automática',
       action('Editar','table-edit',row.id)
     ]),'Sin mesas configuradas'))+
@@ -580,6 +580,25 @@ async function settings(ctx) {
     (ctx.can('audit.read')?settingsPanel('Auditoría reciente',table(['Fecha','Cuenta','Acción','Entidad','Resultado'],audit.map(row=>[
       esc(fmtTime(row.created_at)),esc(row.email || 'Sistema'),esc(row.action),esc(row.entity),esc(row.outcome)
     ]),'Sin eventos de auditoría')):'');
+  on(ctx.host,'[data-ticket-settings]',async()=>{
+    const {values,defaults}=await ctx.api('/ticket-settings');
+    const form=dialogForm('Personalizar ticket',field('heading','Encabezado',values.heading,{required:true})+
+      field('message','Mensaje al final',values.message,{type:'textarea',full:true})+
+      field('show_contact','Mostrar datos del cliente y entrega',values.show_contact,{type:'checkbox'})+
+      field('show_notes','Mostrar notas de cada platillo',values.show_notes,{type:'checkbox'})+
+      '<p class="full">Se aplica a los próximos tickets y reimpresiones. El folio, los platillos, los importes y el total aparecen siempre.</p>'+
+      '<div class="full"><strong>Vista previa de ejemplo</strong><pre data-ticket-preview style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></div>'+
+      button('Restablecer valores iniciales','type="button" data-ticket-reset'),
+      form=>ctx.api('/ticket-settings',{method:'PUT',data:read(form)}),ctx.reload);
+    function read(form){return {heading:form.elements.heading.value,message:form.elements.message.value,
+      show_contact:form.elements.show_contact.checked,show_notes:form.elements.show_notes.checked};}
+    form.elements.heading.maxLength=60;form.elements.message.maxLength=180;
+    const preview=()=>{const v=read(form);form.querySelector('[data-ticket-preview]').textContent=[v.heading,'Folio de ejemplo #123','Atendió: Mesero','Cuenta de mesa',
+      '1 × Boneless 500 g       $250.00',v.show_notes?'Nota: Salsa aparte':'','Subtotal                $250.00','TOTAL                   $250.00',v.message,v.show_contact?'DATOS DEL CLIENTE\nA nombre de: Cliente de ejemplo':''].filter(Boolean).join('\n');};
+    form.oninput=preview;
+    form.querySelector('[data-ticket-reset]').onclick=()=>{for(const [key,value] of Object.entries(defaults)){const control=form.elements[key];if(control.type==='checkbox')control.checked=value;else control.value=value;}preview();};
+    preview();
+  });
   on(ctx.host,'[data-table]',()=>editTablePlan(ctx,tables));
   on(ctx.host,'[data-table-edit]',control=>editTablePlan(ctx,tables,findRow(tables,control,'tableEdit')));
   if(setup) {

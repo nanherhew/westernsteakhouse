@@ -1,3 +1,4 @@
+import {ticketDefaults,ticketSchema,ticketSettings} from './ticket-settings.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { publicCard } from './customers.js';
@@ -80,6 +81,15 @@ function csvCell(value) {
 
 export function serviceRouter(db,config) {
   const router = Router();
+  router.get('/ticket-settings',requirePermission('settings.manage'),(req,res)=>res.json({values:ticketSettings(db,req.user.branch_id),defaults:ticketDefaults}));
+  router.put('/ticket-settings',requirePermission('settings.manage'),(req,res)=>{
+    const value=ticketSchema.parse(req.body);
+    transaction(db,()=>{
+      db.prepare("INSERT INTO settings(branch_id,key,value) VALUES (?,'ticket',?) ON CONFLICT(branch_id,key) DO UPDATE SET value=excluded.value").run(req.user.branch_id,JSON.stringify(value));
+      audit(db,req.user,'update','ticket-settings',null,value);
+    });
+    res.json(value);
+  });
   const finance = requirePermission('finance.manage');
   const event = requirePermission('events.manage');
   const contacts = requirePermission('contact.manage');
