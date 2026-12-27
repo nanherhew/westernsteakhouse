@@ -177,3 +177,7 @@ Pasaron 29 pruebas de Node.js y el recorrido de Chromium en ocho resoluciones. S
 Carta ligera por categorías, porciones, varias salsas, notas y revisión del mensaje. Los precios públicos siguen el tríptico. La migración 020 actualiza cinco diferencias en variantes del POS. Caja requiere confirmar entrega, pago, método y fecha real. Las modificaciones de comida devuelven pedidos listos a preparación. Ventas consulta pendientes y fallos de impresión. Se validan existencias reservadas, devoluciones de pagos y reintegros completos o parciales de insumos. Ventas y Cocina permiten consultar más de 150 pedidos.
 
 Pasaron 37 pruebas de Node y Chromium en ocho tamaños. Se probaron WhatsApp, recarga del borrador, pin opcional y navegación publicada de GitHub Pages. Point se verificó con simulador. El despliegue en AWS requiere acceso al servidor. Ejecutar scripts/actualizar-carta.sh desde la instalación actualizada crea respaldo, migra y reinicia el servicio. La carta pública usa el catálogo aprobado del tríptico y requiere actualizar sus datos para reflejar cambios posteriores del POS.
+
+## Logo proporcionado por el restaurante
+
+Se conserva el PNG original de LOGO COLOR.zip en la marca de portada, pie, carta, acceso, panel, páginas de clientes e icono de instalación. La carta usa fondo oscuro tras el logo para conservar contraste. El contenido de impresión Point actual es texto y requiere otra integración para imprimir imágenes. Se elimina la validación sudo -v que pedía contraseña al actualizar.

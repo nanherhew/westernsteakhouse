@@ -8,10 +8,10 @@ if [[ $(git branch --show-current) != western-os/codespaces ]] || [[ ! -f .env ]
 fi
 node -e 'if (process.versions.node.split(".")[0] !== "24") throw new Error("Se requiere Node.js 24")'
 node --input-type=module -e 'await import("./server/app.js")'
-sudo -v
+sudo -n true
 npm run backup
 npm run migrate
-sudo systemctl restart western-os
+sudo -n systemctl restart western-os
 curl --retry 8 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:3000/healthz
 echo
 curl -fsS http://127.0.0.1:3000/api/public/menu | node --input-type=module -e '

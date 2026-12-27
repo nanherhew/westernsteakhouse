@@ -97,3 +97,5 @@ nav{scrollbar-width:none}nav button{padding:6px 11px;font-size:.97rem}
 #where[open]{flex-basis:100%}
 #pinStatus{font-size:.92rem;color:var(--ink);margin-top:5px}
 @media(max-width:370px){#where summary{font-size:.81rem}}
+
+.home img{display:block;width:112px;height:auto;background:#17100c;padding:5px;border-radius:3px}.footer-logo{width:155px;height:auto;background:#17100c;padding:8px;border-radius:3px}
