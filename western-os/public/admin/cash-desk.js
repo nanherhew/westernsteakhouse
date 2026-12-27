@@ -2,6 +2,7 @@ import { $,button,esc,field,formMarkup,labelState,metric,money,notify,panel,pars
 
 const methodChoices = [['cash','Efectivo'],['card','Tarjeta'],['transfer','Transferencia']];
 const reasonLabels = {
+  not_delivered:'Falta confirmar la entrega.', unpaid:'Saldo pendiente de verificación.',
   late:'Capturado a partir de las 10:30 p. m.',
   web_pending:'Solicitud en línea pendiente de aceptar.',
   method_missing:'Falta confirmar el método de pago.',
@@ -30,7 +31,7 @@ export async function cashDesk(ctx) {
       panel('Cortes anteriores',table(['Fecha','Esperado','Contado','Diferencia'],previous.map(row=>[
         esc(row.closed_at.slice(0,16)),money(row.expected_cents),money(row.counted_cents),money(row.difference_cents)
       ]),'Aún no hay cortes'))+
-      (regularizations.length?panel('Regularizaciones de pedidos',table(['Fecha de los pedidos','Efectivo','Tarjeta','Transferencia'],regularizations.map(row=>[
+      (regularizations.length?panel('Regularizaciones de pedidos',table(['Fecha de cobro','Efectivo','Tarjeta','Transferencia'],regularizations.map(row=>[
         esc(row.regularization_day),...methodChoices.map(([method])=>money(row.methods.find(entry=>entry.method===method)?.sales_cents??0))
       ]))):''));
     host.querySelector('[data-drawer]').onclick=()=>editDrawer(active);
@@ -60,16 +61,17 @@ export async function cashDesk(ctx) {
   function reviewOrders(reviews,includeDeferred) {
     const visible = reviews.filter(row=>includeDeferred || !row.deferred);
     const rowMarkup = row => {
-      const closable = row.due>=0;
+      const closable = row.due>=0 && row.state!=='pending';
       const details = esc(row.day+' · '+row.time+' · '+(row.table_name||labelState(row.channel))+' · '+labelState(row.state));
       const canLeave = !row.deferred;
-      const choices = row.due>0?field('method','Método de pago',row.method,{list:[['','Selecciona el método'],...methodChoices],required:true}):'';
+      const choices = closable && row.due>0?field('method','Método de pago','',{list:[['','Selecciona el método'],...methodChoices],required:true})+
+        field('paid_on','Fecha del cobro','',{type:'date',min:row.day,max:row.today,required:true}):'';
       const closeLabel = row.due>0?'Cerrar y registrar '+money(row.due):'Cerrar pedido';
       const confirm = closable?'<button class="btn primary" type="submit">'+esc(closeLabel)+'</button>':'';
       const leave = canLeave?button('Dejar abierto','data-leave'):'';
       return '<section class="panel" aria-label="Pedido #'+row.id+'"><h2>Pedido #'+row.id+'</h2><p>'+details+'</p><p>'+
         esc([...row.reasons.map(reason=>reasonLabels[reason]),...(row.deferred?['Se dejó abierto hoy.']:[])].join(' '))+'</p>'+
-        '<form class="form" data-review-order="'+row.id+'">'+choices+'<p class="form-error" role="alert"></p>'+
+        '<form class="form" data-review-order="'+row.id+'">'+choices+(closable?'<label class="full"><input type="checkbox" name="confirmed" required> Confirmo que se entregó y se recibió el pago completo.</label>':'<p>Revísalo desde Ventas. No se registrará ningún pago.</p>')+'<p class="form-error" role="alert"></p>'+
         '<div class="tools">'+confirm+leave+'</div></form></section>';
     };
     const host = showDialog('Revisar pedidos de días anteriores',
@@ -79,9 +81,9 @@ export async function cashDesk(ctx) {
     host.querySelector('[data-back]').onclick=()=>cashBox(false).catch(showError);
     host.querySelector('[data-refresh-review]').onclick=()=>ctx.api(reviewPath).then(rows=>reviewOrders(rows,includeDeferred)).catch(showError);
 
-    async function decide(row,decision,method) {
+    async function decide(row,decision,method,paid_on) {
       await ctx.api(reviewPath+'/'+row.id,{method:'PATCH',data:{
-        decision,method,version:row.version,expected_due_cents:row.due
+        decision,method,paid_on,confirmed:decision==='close',version:row.version,expected_due_cents:row.due
       }});
       if (decision==='close' && !orderChanged) {
         orderChanged = true;
@@ -97,7 +99,7 @@ export async function cashDesk(ctx) {
       const form = host.querySelector('[data-review-order="'+row.id+'"]');
       const leave = form.querySelector('[data-leave]');
       const confirm = form.querySelector('[type="submit"]');
-      if (confirm) submit(form,control=>decide(row,'close',control.elements.method?.value || undefined));
+      if (confirm) submit(form,control=>decide(row,'close',control.elements.method?.value || undefined,control.elements.paid_on?.value || undefined));
       if (leave) leave.onclick=async()=>{
         const error = form.querySelector('.form-error');
         error.textContent='';

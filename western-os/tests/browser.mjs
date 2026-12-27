@@ -29,6 +29,7 @@ try{
   const page=await publicContext.newPage();
   const failures=[];
   page.on('pageerror',error=>failures.push(error.message));
+  await page.route('**/*',r=>r.request().url().startsWith(app.origin+'/')?r.continue():r.abort());
   await page.route('https://accounts.google.com/gsi/client',route=>route.fulfill({
     contentType:'application/javascript',
     body:`window.google={accounts:{id:{
@@ -47,15 +48,9 @@ try{
   await page.locator('h1').waitFor();
   assert.equal(await page.locator('.brand img').evaluate(img=>img.complete&&img.naturalWidth>0),true);
   await page.setViewportSize({width:390,height:844});
-  const firstMenu=page.getByRole('button',{name:'Ampliar cortes y antojos'});
-  await firstMenu.click();
-  const menuDialog=page.getByRole('dialog',{name:'Carta ampliada'});
-  assert.equal(await menuDialog.locator('img').evaluate(async img=>{await img.decode();return img.naturalWidth;}),3000);
-  await page.keyboard.press('Escape');
-  await page.getByRole('tab',{name:'PARA COMPARTIR Y BEBIDAS'}).click();
-  const secondMenu=page.getByRole('button',{name:'Ampliar para compartir y bebidas'});
-  assert.equal(await secondMenu.locator('img').evaluate(async img=>{await img.decode();return img.naturalWidth;}),3000);
-  assert.ok(await secondMenu.evaluate(element=>element.getBoundingClientRect().right<=innerWidth));
+  await page.locator('.hero-ctas a').first().click();
+  await page.locator('[data-id=boneless]').waitFor();
+  assert.equal(await page.locator('img[src*="carta-western"]').count(),0);
   await page.goto(app.origin+'/admin');
   assert.equal(new URL(page.url()).pathname,'/login');
   assert.match(await page.locator('h1').textContent(),/Iniciar sesión/);
@@ -98,7 +93,7 @@ try{
     assert.ok(await admin.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1), 'Panel desborda en '+width);
     await page.setViewportSize({width,height});
     await page.goto(app.origin+'/menu');
-    await page.getByRole('heading',{name:'Menú y pedidos',exact:true}).waitFor();
+    await page.getByRole('heading',{name:/LA CARTA/i}).waitFor();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1), 'Menú desborda en '+width);
     if(width===390||width===1366){
       await admin.evaluate(()=>document.fonts.ready);
@@ -166,7 +161,6 @@ try{
   await dialog.getByRole('textbox',{name:'Nombre',exact:true}).fill('Tacos de prueba');
   await dialog.getByRole('textbox',{name:'Categoría',exact:true}).fill('Pruebas');
   await dialog.getByRole('spinbutton',{name:'Precio público (MXN)'}).fill('99.50');
-  await dialog.getByRole('checkbox',{name:'Publicar en el sitio'}).check();
   await dialog.getByRole('checkbox',{name:'Tiene variantes'}).check();
   await dialog.getByRole('textbox',{name:'Nombre de la variante'}).fill('Pastor');
   await dialog.getByRole('button',{name:'Agregar variante'}).click();
@@ -176,19 +170,42 @@ try{
   await dialog.getByRole('button',{name:'Guardar'}).click();
   await admin.getByText('Pastor, Bistec',{exact:true}).waitFor();
   await page.goto(app.origin+'/menu');
-  await page.getByRole('combobox',{name:'Variante de Tacos de prueba'}).selectOption({label:'Bistec · $109.50'});
-  await page.getByRole('button',{name:'Agregar'}).click();
-  await page.getByText('Tacos de prueba · Bistec',{exact:true}).waitFor();
-  await page.getByRole('combobox',{name:'Entrega'}).selectOption('delivery');
-  await page.getByRole('combobox',{name:'Zona de entrega'}).selectOption({label:'El Encanto · $10.00'});
-  await page.getByRole('textbox',{name:'Nombre',exact:true}).fill('Cliente de prueba');
-  await page.getByRole('textbox',{name:'Teléfono',exact:true}).fill('993 111 2222');
-  await page.getByRole('textbox',{name:'Calle y número'}).fill('Calle de prueba 4');
-  await page.getByRole('textbox',{name:'Referencias de entrega'}).fill('Portón negro');
-  await page.getByRole('button',{name:'Enviar pedido'}).click();
-  await page.getByRole('link',{name:'Consultar estado'}).click();
-  await page.getByText('Estado actual').waitFor();
+  await page.locator('#where summary').click();
+  await page.locator('#districtStart').fill('Pueblo Nuevo');
+  await page.locator('[data-id=boneless]').click();
+  await page.locator('.row').click();
+  await page.getByText('500 g · $250').click();
+  await page.getByText('BBQ',{exact:true}).click();
+  await page.getByText('Buffalo',{exact:true}).click();
+  await page.locator('[name=note]').fill('Salsa aparte');
+  await page.locator('#pick .cta').click();
+  await page.reload();
+  await page.locator('#cart').click();
+  assert.equal(await page.locator('[name=district]').inputValue(),'Pueblo Nuevo');
+  await publicContext.grantPermissions(['geolocation'],{origin:app.origin});
+  await publicContext.setGeolocation({latitude:17.99,longitude:-93.37});
+  await page.locator('#pin').click();
+  await page.getByText('Quitar ubicación').waitFor();
+  await page.locator('[name=street]').fill('Calle de prueba 4');
+  await page.getByText('Adjuntar mi ubicación actual').waitFor();
+  await page.locator('#pin').click();
+  await page.getByText('Quitar ubicación').waitFor();
+  await page.locator('#review .cta').click();
+  const link=new URL(await page.locator('#wa').getAttribute('href'));
+  assert.match(link.searchParams.get('text'),/query=17\.990000,-93\.370000/);
+  assert.equal(link.origin+link.pathname,'https://wa.me/529935145606');
+  assert.match(link.searchParams.get('text'),/500 g · BBQ \+ Buffalo.*\$250.*\n.*Salsa aparte.*\n.*\n.*Pueblo Nuevo/);
+  assert.equal((await owner.call('/orders')).body.length,0);
   await admin.goto(app.origin+'/admin#pos');
+  await admin.locator('[data-new]').waitFor();
+  const testDish=(await owner.call('/products')).body.find(d=>d.name==='Tacos de prueba');
+  const district=(await owner.call('/delivery-zones')).body.find(z=>z.name==='El Encanto');
+  const firstOrder=await owner.call('/orders','POST',{channel:'delivery',request_id:randomUUID(),method:'cash',delivery_zone_id:district.id,
+    contact_name:'Cliente de prueba',phone:'993 111 2222',address:'Calle de prueba 4',delivery_reference:'Portón negro',
+    items:[{product_id:testDish.id,variant_id:testDish.variants[1].id,quantity:1}]});
+  assert.equal(firstOrder.status,201);
+  await admin.bringToFront();
+  await admin.getByText('Por aceptar (1)',{exact:false}).waitFor({timeout:10000});
   await admin.getByRole('button',{name:'Abrir',exact:true}).click();
   await dialog.getByRole('button',{name:'Asignar mesero'}).click();
   await dialog.getByRole('combobox',{name:'Mesero'}).selectOption({label:'Ana'});
@@ -451,6 +468,8 @@ try{
 
   app.db.prepare("UPDATE orders SET created_at='2024-12-16 04:45:00' WHERE id=2").run();
   app.db.prepare("UPDATE orders SET created_at='2024-12-16 04:15:00' WHERE id=3").run();
+  const order2=(await owner.call('/orders/2')).body;
+  assert.equal((await owner.call('/orders/2/state','PATCH',{version:order2.version,state:'accepted'})).status,200);
   closePastOrders(app.db,app.config);
   await admin.reload();
   const openCash=()=>admin.getByRole('button',{name:'Caja',exact:true}).click();
@@ -458,16 +477,23 @@ try{
   await dialog.getByRole('heading',{name:'Revisar pedidos de días anteriores'}).waitFor();
   await dialog.getByRole('heading',{name:'Pedido #2',exact:true}).waitFor();
   assert.ok(await dialog.evaluate(element=>element.scrollWidth<=element.clientWidth+1),'Revisión de Caja desborda en teléfono');
+  await dialog.getByRole('button',{name:'Dejar abierto',exact:true}).first().click();
+  await dialog.locator('[data-review-order="3"]').waitFor({state:'detached'});
   await dialog.getByRole('button',{name:'Dejar abierto',exact:true}).click();
-  await dialog.getByRole('heading',{name:'Regularizaciones de pedidos'}).waitFor();
+  await dialog.getByRole('heading',{name:'Caja cerrada'}).waitFor();
   await dialog.getByRole('button',{name:'Abrir caja',exact:true}).click();
   await dialog.getByRole('spinbutton',{name:'Fondo inicial (MXN)'}).fill('300');
   await dialog.getByRole('button',{name:'Abrir caja',exact:true}).click();
   await dialog.getByRole('heading',{name:'Caja abierta'}).waitFor();
-  await dialog.getByRole('button',{name:'Revisar cierres (1)'}).click();
-  await dialog.getByText('Se dejó abierto hoy.',{exact:false}).waitFor();
-  await dialog.getByRole('combobox',{name:'Método de pago'}).selectOption('card');
-  await dialog.getByRole('button',{name:/Cerrar y registrar/}).click();
+  await dialog.getByRole('button',{name:'Revisar cierres (2)'}).click();
+  const close2=dialog.locator('[data-review-order="2"]');
+  await close2.locator('[name=confirmed]').check();
+  await close2.getByRole('combobox',{name:'Método de pago'}).selectOption('card');
+  const paidOn=close2.locator('[name=paid_on]');
+  await paidOn.fill(await paidOn.getAttribute('min'));
+  await close2.getByRole('button',{name:/Cerrar y registrar/}).click();
+  await dialog.locator('[data-review-order="2"]').waitFor({state:'detached'});
+  await dialog.getByRole('button',{name:'Volver a Caja'}).click();
   await dialog.getByRole('heading',{name:'Caja abierta'}).waitFor();
   assert.ok(await dialog.getByRole('table').getByText('$1,308.00',{exact:true}).isVisible());
   assert.equal((await owner.call('/orders/2')).body.state,'closed');
@@ -510,7 +536,7 @@ try{
   assert.equal(pickupOrder.fee_cents,0);
   assert.equal(new URL(pickupOrder.delivery_map_url).searchParams.get('query'),'17.994715,-93.369325');
   console.log('Secciones plegables, revocación y búsqueda local con dirección sugerida verificadas en Chromium.');
-  console.log('Tríptico y fotos por variante de refresco y cerveza verificados en Chromium.');
+  console.log('Carta de WhatsApp y fotos por variante de refresco y cerveza verificados en Chromium.');
   assert.deepEqual(failures,[]);
 }finally{
   await browser?.close();

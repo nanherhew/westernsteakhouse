@@ -215,7 +215,7 @@ export function newOrderWizard(ctx,{products,tables,zones,staff,tableId}) {
       '<p class="full secondary wizard-instruction">Usa un importe positivo para sumar o negativo para restar.</p>'+
       '<p class="full secondary wizard-instruction" data-fee-preview aria-live="polite"></p>'+
       field('address','Calle y número',data.address,{required:true,full:true})+addressHint(location)+
-      field('contact_name','Nombre del cliente',data.contact_name)+field('phone','Teléfono',data.phone,{type:'tel'})+
+      field('contact_name','Nombre del cliente',data.contact_name,{required:true})+field('phone','Teléfono',data.phone,{type:'tel',required:true})+
       field('delivery_reference','Referencias de entrega',data.delivery_reference,{full:true,placeholder:'Entre calles, portón o número interior'})+
       (location.point?pinLink(location.point):field('delivery_map_url','Enlace de Google Maps (opcional)',data.delivery_map_url,{type:'url',full:true}))+
       (fromReview?'<div class="full">'+button('Cambiar punto en el mapa','data-open-map')+'</div>':'');
@@ -378,7 +378,7 @@ export function newOrderWizard(ctx,{products,tables,zones,staff,tableId}) {
       const location=draft.locations[draft.channel];
       const address=location?draft[draft.channel]:{};
       const payload={...draft.general,...address,channel:draft.channel,table_id:draft.table?.id??null,
-        expected_delivery_fee_cents:zone?.fee_cents,
+        expected_delivery_fee_cents:zone?.fee_cents,expected_total_cents:total,
         delivery_map_url:location?.point?googleMapsPin(...location.point):address.delivery_map_url,
         items:draft.items.map(row=>row.item)};
       const key=JSON.stringify(payload);

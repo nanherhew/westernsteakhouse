@@ -67,6 +67,7 @@ test('aceptar genera una comanda, y una respuesta perdida se recupera sin una se
     assert.deepEqual(lines,[
       '--------------------------------',
       '{b}PLATILLOS{/b}',
+      '{b}NOTA GENERAL{/b}', 'Separar para servir',
       '{b}2 x Taco de bistec{/b}',
       '  Nota: Uno sin cebolla (qr)',
       '--------------------------------',
@@ -346,7 +347,7 @@ test('captura boneless por importe y varias salsas sin recalcular la cantidad de
   const custom={product_id:boneless.id,quantity:1,notes:'Salsas aparte',wing_options:{
     sauce_variant_ids:sauces('250 g',['BBQ','Mango habanero']),amount_cents:50000,serving_quantity:1200}};
   const payload={request_id:randomUUID(),channel:'pickup',method:'cash',contact_name:'Persona de prueba',phone:'9931112222',items:[standard,custom]};
-  assert.equal((await app.request('/api/public/orders',{method:'POST',data:payload})).status,422);
+  assert.equal((await app.request('/api/public/orders',{method:'POST',data:payload})).status,410);
   const mismatched={...standard,wing_options:{sauce_variant_ids:[...sauces('250 g',['BBQ']),...sauces('500 g',['Buffalo'])]}};
   assert.equal((await call('/orders','POST',{...payload,items:[mismatched]})).status,422);
   assert.equal((await call('/orders','POST',{...payload,items:[{...custom,quantity:2}]})).status,422);

@@ -10,7 +10,7 @@ const catalog = {
   'dashboard.read': 'Panel general', 'costs.read': 'Consultar costos', 'costs.write': 'Editar ingredientes y recetas',
   'supply.manage': 'Registrar compras y proveedores', 'inventory.read': 'Consultar inventario',
   'inventory.adjust': 'Ajustar inventario', 'menu.manage': 'Publicar menú y precios',
-  'orders.manage': 'Administrar pedidos', 'orders.pay': 'Cobrar y cerrar caja', 'kitchen.manage': 'Gestionar cocina',
+  'orders.manage': 'Administrar pedidos', 'orders.pay': 'Cobrar y cerrar caja', 'orders.refund':'Registrar devoluciones', 'kitchen.manage': 'Gestionar cocina',
   'finance.manage': 'Administrar finanzas', 'events.manage': 'Gestionar reservaciones',
   'contact.manage': 'Gestionar consultas', 'settings.manage': 'Configurar sucursal',
   'customers.manage': 'Gestionar clientes', 'loyalty.manage': 'Operar tarjetas de lealtad', 'loyalty.configure': 'Configurar reglas y recompensas',
@@ -18,7 +18,7 @@ const catalog = {
 };
 const roles = {
   owner: ['Propietario', Object.keys(catalog)],
-  manager: ['Gerente', ['dashboard.read','costs.read','supply.manage','inventory.read','inventory.adjust','menu.manage','orders.manage','orders.pay','kitchen.manage','events.manage','contact.manage','settings.manage','customers.manage','loyalty.manage']],
+  manager: ['Gerente', ['dashboard.read','costs.read','supply.manage','inventory.read','inventory.adjust','menu.manage','orders.manage','orders.pay','orders.refund','kitchen.manage','events.manage','contact.manage','settings.manage','customers.manage','loyalty.manage']],
   cashier: ['Cajero', ['dashboard.read','orders.manage','orders.pay']],
   waiter: ['Mesero', ['dashboard.read','orders.manage']],
   kitchen: ['Cocina', ['dashboard.read','kitchen.manage']],

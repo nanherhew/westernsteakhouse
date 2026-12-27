@@ -40,31 +40,31 @@ test('cierra a medianoche y recupera pedidos atrasados sin volver a cobrar abono
   pay(partial,active,2500,'cash','2026-12-15');
 
   closePastOrders(db,config,new Date('2026-12-16T05:59:59Z'),noErrors);
-  assert.equal(stateFor(db,older),'closed');
+  assert.equal(stateFor(db,older),'preparing');
   assert.equal(stateFor(db,partial),'preparing');
   assert.equal(stateFor(db,late),'preparing');
   const midnight = new Date('2026-12-16T06:00:01Z');
   for (let i=0;i<2;i++) closePastOrders(db,config,midnight,noErrors);
   assert.deepEqual([older,paid,sameDay,partial,late,today,cancelled].map(id=>stateFor(db,id)),[
-    'closed','closed','closed','closed','preparing','preparing','cancelled'
+    'preparing','closed','preparing','preparing','preparing','preparing','cancelled'
   ]);
-  assert.equal((await call('/tables')).body.find(row=>row.id===table.body.id).order_id,null);
+  assert.equal((await call('/tables')).body.find(row=>row.id===table.body.id).order_id,older);
   const entries = db.prepare(`SELECT order_id,p.cents,p.method,f.booked_on,p.cash_session_id FROM payments p
     JOIN financial_transactions f ON f.order_payment_id=p.id ORDER BY p.id`).all();
-  const regularization = db.prepare("SELECT id FROM cash_sessions WHERE regularization_day='2026-12-10'").get().id;
   assert.deepEqual(entries.map(row=>Object.values(row)),[
-    [paid,3500,'card','2026-12-10',oldCut],[partial,2500,'cash','2026-12-15',active],
-    [older,10000,'cash','2026-12-10',regularization],[sameDay,2300,'transfer','2026-12-10',regularization],
-    [partial,7500,'cash','2026-12-15',active]
+    [paid,3500,'card','2026-12-10',oldCut],[partial,2500,'cash','2026-12-15',active]
   ]);
+  const reviews=orderCloseReviews(db,config,1,midnight);
+  assert.equal(reviews.find(r=>r.id===partial).due,7500);
+  assert.ok(reviews.find(r=>r.id===late).reasons.includes('late'));
+  assert.ok(!reviews.find(r=>r.id===partial).reasons.includes('late'));
   const sessions = (await call('/cash-sessions')).body;
   assert.equal(sessions.find(row=>row.id===oldCut).expected_cents,3500);
-  assert.equal(sessions.find(row=>row.id===active).expected_cents,11000);
-  assert.equal(sessions.find(row=>row.id===regularization).counted_cents,null);
+  assert.equal(sessions.find(row=>row.id===active).expected_cents,3500);
   const actor = db.prepare('SELECT id,name FROM users WHERE system_account=1').get();
   assert.equal(actor.name,'Cierre automático');
   assert.equal((await call('/access/users')).body.some(row=>row.id===actor.id),false);
-  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM order_history WHERE user_id=? AND state='closed'").get(actor.id).count,4);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM order_history WHERE user_id=? AND state='closed'").get(actor.id).count,1);
 });
 
 test('Caja revisa pedidos tardíos y dudosos, permite dejarlos abiertos y valida el saldo antes de confirmar',async t=>{
@@ -79,7 +79,7 @@ test('Caja revisa pedidos tardíos y dudosos, permite dejarlos abiertos y valida
   const now = new Date('2024-12-16T06:00:00Z');
   closePastOrders(db,config,now,noErrors);
   const reviews = await call(reviewPath);
-  assert.deepEqual(reviews.body.map(row=>[row.id,row.reasons]),[[web,['web_pending']],[missing,['method_missing']],[late,['late']]]);
+  assert.deepEqual(reviews.body.map(row=>[row.id,row.reasons]),[[web,['web_pending','not_delivered','unpaid']],[missing,['not_delivered','unpaid','method_missing']],[late,['late','not_delivered','unpaid']]]);
   const kitchenEmail = 'cocina.pruebas@gmail.com';
   assert.equal((await call('/access/users','POST',{email:kitchenEmail,roles:['kitchen']})).status,201);
   const kitchen = await app.login({sub:'333333333333333333333',email:kitchenEmail,email_verified:true,name:'Cocina'});
@@ -94,8 +94,12 @@ test('Caja revisa pedidos tardíos y dudosos, permite dejarlos abiertos y valida
   closePastOrders(db,config,tomorrow,noErrors);
   assert.equal(orderCloseReviews(db,config,1,tomorrow).find(row=>row.id===late).deferred,false);
   assert.equal((await call(reviewPath+'/'+missing,'PATCH',result('close'))).status,422);
-  assert.equal((await call(reviewPath+'/'+missing,'PATCH',result('close',10000,{method:'card'}))).status,200);
-  assert.equal((await call(reviewPath+'/'+late,'PATCH',result('close'))).status,200);
+  assert.equal((await call(reviewPath+'/'+missing,'PATCH',result('close',10000,{method:'card',confirmed:true}))).status,422);
+  assert.equal((await call(reviewPath+'/'+missing,'PATCH',result('close',10000,{method:'card',confirmed:true,paid_on:'2024-12-14'}))).status,422);
+  assert.equal((await call(reviewPath+'/'+missing,'PATCH',result('close',10000,{method:'card',confirmed:true,paid_on:'2024-12-16'}))).status,200);
+  assert.equal(db.prepare('SELECT booked_on FROM financial_transactions WHERE order_payment_id IS NOT NULL').get().booked_on,'2024-12-16');
+  assert.equal((await call(reviewPath+'/'+late,'PATCH',result('close'))).status,422);
+  assert.equal((await call(reviewPath+'/'+late,'PATCH',result('close',10000,{method:'transfer',confirmed:true,paid_on:'2024-12-15'}))).status,200);
   assert.equal((await call(reviewPath+'/'+late,'PATCH',result('close'))).status,404);
   assert.equal(stateFor(db,web),'pending');
   assert.deepEqual(db.prepare('SELECT order_id,method,user_id FROM payments ORDER BY id').all().map(row=>Object.values(row)),[

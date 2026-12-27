@@ -1,16 +1,17 @@
 import { audit, transaction } from './db.js';
 
-const sauces = ['BBQ','BBQ Hot','Mango habanero','Buffalo'];
+import {dishes,sauces} from '../../assets/carta/datos.mjs';
+const portions=group=>dishes.find(d=>d.group===group).options;
 const portionsWithSauces = portions => portions.flatMap(([size,price]) =>
   sauces.map(sauce => [size+' · '+sauce,price]));
 
 const menu = [
   { name:'Alitas', category:'Alitas y boneless',
     description:'Alitas de pollo en la salsa de tu elección.',
-    variants:portionsWithSauces([['8 piezas',135],['15 piezas',245],['20 piezas',330],['25 piezas',390]]) },
+    variants:portionsWithSauces(portions('alitas')) },
   { name:'Boneless', category:'Alitas y boneless',
     description:'Boneless de pollo en la salsa de tu elección.',
-    variants:portionsWithSauces([['250 g',140],['500 g',245],['750 g',330],['1 kg',390]]) },
+    variants:portionsWithSauces(portions('boneless')) },
   { name:'Tacos', category:'Tacos y quesas', description:'Tacos con doble tortilla.',
     variants:[['Asada',19],['Arrachera',22],['Tripa',20],['Chistorra',20],['Pastor',22],['Chorizo',20]] },
   { name:'Las quesas', aliases:['Quesas'], category:'Tacos y quesas',
@@ -24,7 +25,9 @@ const menu = [
   { name:'Cowboy', category:'Cortes', price:749 },
   { name:'New York', category:'Cortes', price:459 },
   { name:'Hamburguesas', aliases:['Hamburguesa'], category:'Hamburguesas',
-    variants:[['La clásica',115],['Tocino',140],['Doble Western',190],['Con boneless',175],['Hawaiana',155],['Chistorra',155],['Chorizo',155]] },
+    variants:dishes.filter(d=>d.group==='hamburguesas').map(({name,price})=>[
+      name==='Clásica'?'La clásica':name,price,name==='Con boneless'?['Boneless']:[]
+    ]) },
   { name:'Papa preparada', aliases:['Papas preparadas'], category:'Papas',
     variants:[['Chistorra',175,['Papa de chistorra']],['Asada',180,['Papa de asada']],
       ['Chorizo argentino',175,['Chorizo','Papa de chorizo argentino']],['Tripa',175,['Papa de tripa']],

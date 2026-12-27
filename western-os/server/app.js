@@ -52,16 +52,18 @@ export function createApp(db, config, { verifyGoogle, sourceArchive, panelCaptur
   app.get('/',(_req,res) => {
     const original=readFileSync(join(siteRoot,'index.html'),'utf8');
     const html=original
-      .replace('<a href="#visitanos">Cómo llegar</a>','<a href="#visitanos">Cómo llegar</a><a href="/menu">Menú digital</a><a class="staff-link" href="/login">Iniciar sesión</a>')
+      .replace('<a href="#visitanos">Cómo llegar</a>','<a href="#visitanos">Cómo llegar</a><a class="staff-link" href="/login">Iniciar sesión</a>')
       .replace('</head>','  <link rel="stylesheet" href="/website-bridge.css">\n</head>')
-      .replace('</main>',`<section class="western-online" aria-label="Servicios en línea"><a href="/menu">Menú y pedidos en línea</a><a href="/reservar">Solicitar una reservación</a><a href="/contacto">Enviar una consulta</a></section></main>`)
-      .replace('Este sitio no tiene formularios, cuentas de usuario ni pagos en línea.','Los formularios de pedido, reservación y contacto guardan los datos que introduces para tramitar tu solicitud. Los pagos se coordinan con el establecimiento.')
+      .replace('</main>',`<section class="western-online" aria-label="Servicios en línea"><a href="/menu">Carta y pedidos por WhatsApp</a><a href="/reservar">Solicitar una reservación</a><a href="/contacto">Enviar una consulta</a></section></main>`)
+      .replace('Tu pedido se prepara','Los formularios de reservación y contacto guardan los datos para tramitar tu solicitud. Tu pedido se prepara')
       .replace('Este sitio no usa formularios ni herramientas propias de publicidad o analítica.','Este sitio no usa herramientas propias de publicidad o analítica.');
     res.type('html').send(html);
   });
   for (const filename of ['style.css','script.js']) app.get('/'+filename,(_req,res)=>res.sendFile(join(siteRoot,filename)));
+  app.use('/assets/carta',express.static(join(siteRoot,'assets/carta'),{maxAge:0}));
   app.use('/assets',express.static(join(siteRoot,'assets'),{index:false,dotfiles:'deny',maxAge:'1d'}));
-  for (const page of ['/menu','/pedido','/reservar','/contacto','/seguimiento','/recompensas']) {
+  app.get(['/menu','/pedido'],(_req,res)=>res.sendFile(join(siteRoot,'menu/index.html')));
+  for (const page of ['/reservar','/contacto','/seguimiento','/recompensas']) {
     app.get(page,(_req,res)=>res.sendFile(join(publicRoot,'customer.html')));
   }
   app.get('/login',(req,res)=>{

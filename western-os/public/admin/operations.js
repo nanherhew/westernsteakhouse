@@ -21,7 +21,7 @@ const printStatus=(status,kind)=>{
 };
 const noStockMessage='Inventario pendiente por datos incompletos en la receta.';
 const manualStockMessage='Esta partida requiere registrar el consumo en inventario manualmente.';
-const stockMessage=item=>item.manual_stock || item.wing_options?.manual_stock ? manualStockMessage : item.stock_ready===0 ? noStockMessage : '';
+const stockMessage=item=>item.manual_stock || item.wing_options?.manual_stock ? manualStockMessage : item.stock_ready===0 ? noStockMessage : item.stock_ready===null ? 'Sin receta vinculada. Control manual de insumos.' : '';
 const change=(api,path,method,data)=>api(path,{method,data});
 const post=(api,path,data)=>change(api,path,'POST',data);
 const patch=(api,path,data)=>change(api,path,'PATCH',data);
@@ -64,12 +64,12 @@ function multiDialog(title,formFields,itemFields,save,done,initial=[{}]) {
 async function menu(ctx) {
   const rows=await ctx.api('/products');
   if(!ctx.active())return;
-  ctx.host.innerHTML=head('Menú público','Publica platillos y precios en el menú digital.',button('Nuevo platillo','data-add','primary','plus'))+
-    panel('Catálogo',table(['Platillo','Categoría','Precio','Disponibilidad','Publicación','Acciones'],rows.map(row=>[
+  ctx.host.innerHTML=head('Catálogo del POS','Precios de venta del local. La carta de WhatsApp usa el tríptico y se confirma por mensaje.',button('Nuevo platillo','data-add','primary','plus'))+
+    panel('Catálogo',table(['Platillo','Categoría','Precio','Disponibilidad','Acciones'],rows.map(row=>[
       esc(row.name)+(row.variants?.length?'<br><span class="secondary">'+esc(row.variants.map(variant=>variant.name).join(', '))+'</span>':''),
       esc(row.category),money(row.price_cents),badge(row.available?'Disponible':'Agotado',row.available?'good':'warning'),
-      badge(row.published?'Publicado':'Borrador'),action('Editar','edit',row.id)
-    ]),'Todavía no hay platillos publicados'));
+      action('Editar','edit',row.id)
+    ]),'Todavía no hay platillos'));
   async function form(row={}) {
     const recipes=ctx.can('costs.read')?(await listAll(ctx,'/costs/recipes')).filter(item=>item.kind==='product'):[];
     const recipeOptions=[['','Sin receta'],...nameList(recipes)];
@@ -87,7 +87,7 @@ async function menu(ctx) {
     const host=showDialog(row.id?'Editar platillo':'Nuevo platillo',formMarkup(named('name','Nombre',row.name)+named('category','Categoría',row.category)+
       cash('price_cents','Precio público (MXN)',row.price_cents)+select('recipe_id','Receta de inventario',row.recipe_id,recipeOptions,false)+
       note('description','Descripción pública',row.description)+
-      field('available','Disponible para ordenar',row.available??true,{type:'checkbox'})+field('published','Publicar en el sitio',row.published??false,{type:'checkbox'})+
+      field('available','Disponible para ordenar',row.available??true,{type:'checkbox'})+
       field('has_variants','Tiene variantes',Boolean(row.variants?.length),{type:'checkbox',full:true})+
       '<fieldset class="full line-editor" data-variant-editor><legend>Variantes</legend><p class="form-help">Si dejas el precio vacío, se usa el precio del platillo.</p>'+
       '<div data-variants>'+(row.variants??[]).map(variantLine).join('')+'</div>'+button('Agregar variante','data-add-variant','','plus')+'</fieldset>'));
@@ -106,7 +106,8 @@ async function menu(ctx) {
     };
     lines.onclick=event=>event.target.closest('[data-remove-variant]')?.closest('[data-variant-id]').remove();
     submit(element,form=>{
-      const data=parsed(form,{cash:['price_cents'],number:['recipe_id'],bool:['available','published'],nullable:['recipe_id']});
+      const data=parsed(form,{cash:['price_cents'],number:['recipe_id'],bool:['available'],nullable:['recipe_id']});
+      data.published=Boolean(row.published);
       data.variants=form.elements.has_variants.checked?[...lines.children].map(line=>({
         id:Number(line.dataset.variantId)||undefined,
         name:line.querySelector('[name=variant_name]').value,
@@ -201,33 +202,119 @@ function orderGroups(items,render) {
     '<section class="diner-group"><h3>'+esc(dinerLabel(number))+'</h3>'+render(group)+'</section>').join('');
 }
 async function pos(ctx) {
-  const [orders,tables]=await Promise.all([ctx.api('/orders'),ctx.api('/tables')]);
-  if(!ctx.active())return;
+  let tables=[],page=1,sequence=0,previous='',seen,failures='',sounds;
   const canPay=ctx.can('orders.pay');
-  ctx.host.innerHTML=head('Punto de venta','Comandas, pedidos de la web y cobros registrados.',
+  ctx.host.innerHTML=head('Punto de venta','Registra aquí lo confirmado por WhatsApp o en el restaurante.',
     (canPay?button('Caja','data-cash','','wallet'):'')+button('Nuevo pedido','data-new','primary','plus'))+
-    (tables.length?panel('Mesas','<div class="tools">'+tables.map(row=>action(row.name+' · '+(row.order_id?'Ocupada':'Disponible'),'table',row.id)).join('')+'</div>'):'')+
-    panel('Pedidos recientes',table(['Folio','Origen','Canal','Estado','Total','Pagado','Acciones'],orders.map(row=>[
-      '#'+row.id,row.source==='web'?'Web':'POS',esc(row.table_name || labelState(row.channel))+(row.attendant_name?'<br><span class="secondary">'+esc(row.attendant_name)+'</span>':''),
-      stateBadge(row.state),money(row.total_cents),money(row.paid_cents),action('Abrir','order',row.id)
-    ]),'No hay pedidos todavía'));
+    '<div data-live role="status" aria-live="polite"></div><div data-floor></div>'+
+    panel('Pedidos recientes','<div class="tools">'+field('folio','Buscar folio','',{type:'number',step:1,min:1})+
+      select('sale_state','Estado','',[['','Todos'],...['pending','accepted','preparing','ready','delivered','closed','cancelled'].map(s=>[s,labelState(s)])],false)+
+      button('Actualizar','data-reload')+button('Activar sonido','data-sound')+'</div><div data-list></div>'+
+      '<div class="tools">'+button('Anterior','data-prev')+'<span data-pages></span>'+button('Siguiente','data-next')+'</div>');
+  const el=q=>ctx.host.querySelector(q);
+  const folio=el('[name=folio]'),filter=el('[name=sale_state]');
+  const play=()=>{
+    if(!sounds)return;
+    const osc=sounds.createOscillator(),gain=sounds.createGain();
+    gain.gain.value=.08;osc.frequency.value=740;osc.connect(gain);gain.connect(sounds.destination);
+    osc.start();osc.stop(sounds.currentTime+.23);
+  };
+  el('[data-sound]').onclick=async e=>{
+    const b=e.currentTarget;
+    if(sounds){sounds.close();sounds=null;b.textContent='Activar sonido';return;}
+    if(!window.AudioContext)return notify('Este navegador no admite el aviso sonoro.');
+    sounds=new AudioContext();await sounds.resume();b.textContent='Silenciar avisos';play();
+  };
+  async function refresh(){
+    const stamp=++sequence;
+    const params=new URLSearchParams({page,folio:folio.value.replace(/\D/g,'').slice(0,16),state:filter.value});
+    try{
+      const [data,floor]=await Promise.all([ctx.api('/orders?'+params),ctx.api('/tables')]);
+      if(!ctx.active()||stamp!==sequence)return;
+      if(page>data.pages){page=data.pages;return refresh();}
+      if(seen&&data.pending.some(id=>!seen.has(id)))play();
+      seen=new Set(data.pending);
+      const failed=data.failures.map(r=>r.document_kind+' #'+r.id).join(', ');
+      if(failed&&failed!==failures)play();
+      failures=failed;
+      const live=el('[data-live]');
+      live.textContent=[data.pending.length?'Por aceptar ('+data.pending.length+') · '+data.pending.slice(0,8).map(id=>'#'+id).join(', '):'',
+        failed?'Revisa la Point · Sin impresión confirmada de '+failed:''].filter(Boolean).join(' / ');
+      live.className=live.textContent?'order-changes':'';
+      const current=JSON.stringify([data,floor,page]);
+      if(previous===current)return;
+      previous=current;tables=floor;
+      el('[data-floor]').innerHTML=tables.length?panel('Mesas','<div class="tools">'+tables.map(row=>action(row.name+' · '+(row.order_id?'Ocupada':'Disponible'),'table',row.id)).join('')+'</div>'):'';
+      el('[data-list]').innerHTML=table(['Folio','Origen','Canal','Estado','Total','Pagado','Acciones'],data.items.map(row=>[
+        '#'+row.id,row.source==='web'?'Web':'POS',esc(row.table_name || labelState(row.channel))+(row.attendant_name?'<br><span class="secondary">'+esc(row.attendant_name)+'</span>':''),
+        stateBadge(row.state),money(row.total_cents),money(row.paid_cents),action('Abrir','order',row.id)
+      ]),'No hay pedidos para mostrar');
+      el('[data-pages]').textContent=data.total+' pedidos · '+page+' de '+data.pages;
+      el('[data-prev]').disabled=page===1;el('[data-next]').disabled=page>=data.pages;
+      on(ctx.host,'[data-order]',control=>detail(Number(control.dataset.order)));
+      on(ctx.host,'[data-table]',control=>{
+        const row=findRow(tables,control,'table');
+        return row.order_id?detail(row.order_id):newOrder(row.id);
+      });
+    }catch(err){
+      if(ctx.active()&&stamp===sequence)el('[data-live]').textContent='Lista sin actualizar. '+err.message;
+    }
+  }
+  await refresh();
+  if(!ctx.active())return;
+  let searchTimer;
+  folio.oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{page=1;refresh();},260);};
+  filter.onchange=()=>{page=1;refresh();};
+  el('[data-prev]').onclick=()=>{page--;refresh();};
+  el('[data-next]').onclick=()=>{page++;refresh();};
+  el('[data-reload]').onclick=refresh;
   async function newOrder(tableId=''){
     const [products,zones,staff]=await Promise.all([ctx.api('/products'),ctx.api('/delivery-zones?available=1'),ctx.api('/staff?available=1')]);
     if (ctx.active()) newOrderWizard(ctx,{products,tables,zones,staff,tableId});
   }
   async function edit(row){
-    const [products,staff]=await Promise.all([ctx.api('/products'),ctx.api('/staff?available=1')]);
+    const delivery=row.channel==='delivery';
+    const [products,staff,zones]=await Promise.all([ctx.api('/products'),ctx.api('/staff?available=1'),delivery?ctx.api('/delivery-zones?available=1'):[]]);
     const picker=orderPicker(products,row.items);
-    const host=multiDialog('Editar pedido #'+row.id,field('contact_name','Cliente',row.contact_name)+
-      field('phone','Teléfono',row.phone,{type:'tel'})+field('address','Calle y número',row.address,{full:true,required:row.channel==='delivery'})+
-      (row.channel==='delivery'?deliveryLocationFields(row):'')+
+    const host=multiDialog('Editar pedido #'+row.id,field('contact_name','Cliente',row.contact_name,{required:delivery})+
+      field('phone','Teléfono',row.phone,{type:'tel',required:delivery})+field('address','Calle y número',row.address,{full:true,required:delivery})+
+      (delivery?deliveryLocationFields(row)+
+        select('zone','Zona de entrega',row.delivery_zone_id,[['','Confirma la colonia'],...zones.map(z=>[z.id,z.name+' · '+money(z.fee_cents)])],false)+
+        field('adjust','Ajuste de envío (MXN)',row.delivery_fee_adjustment_cents/100,{type:'number',step:.01})+
+        '<p class="full" data-preview></p>':'')+
       select('attendant_id','Mesero',row.attendant_id,attendantChoices(staff,row),false)+note('notes','Notas',row.notes)+
       field('reason','Motivo del cambio','',{type:'textarea',full:true,required:true})+picker.dinerControls(),
-      picker.render,(common,items)=>patch(ctx.api,'/orders/'+row.id,{...common,version:row.version,
-        attendant_id:Number(common.attendant_id)||null,items:readOrderLines(items,{editing:true})}),()=>{
+      picker.render,(common,items)=>{
+        const {zone,adjust,...values}=common;
+        if(delivery){
+          const changed=values.address.trim()!==row.address || values.delivery_map_url.trim()!==(row.delivery_map_url||'');
+          if(changed||Number(zone)!==row.delivery_zone_id||toCents(adjust)!==row.delivery_fee_adjustment_cents){
+            const selected=zones.find(z=>z.id===Number(zone));
+            if(!selected)throw new Error('Vuelve a elegir la colonia para confirmar el envío.');
+            Object.assign(values,{delivery_zone_id:selected.id,expected_delivery_fee_cents:selected.fee_cents,delivery_fee_adjustment_cents:toCents(adjust)});
+          }
+        }
+        return patch(ctx.api,'/orders/'+row.id,{...values,version:row.version,attendant_id:Number(common.attendant_id)||null,items:readOrderLines(items,{editing:true})});
+      },()=>{
         notify('Cambios guardados');
         return ctx.reload();
       },row.items);
+    if(delivery){
+      const c=host.querySelector('form').elements;
+      const recalc=()=>{
+        const z=zones.find(z=>z.id===Number(c.zone.value));
+        const original=Number(c.zone.value)===row.delivery_zone_id&&toCents(c.adjust.value)===row.delivery_fee_adjustment_cents&&
+          c.address.value.trim()===row.address&&c.delivery_map_url.value.trim()===(row.delivery_map_url||'');
+        host.querySelector('[data-preview]').textContent=original?'Envío actual '+money(row.fee_cents):z?'Nuevo envío '+money(z.fee_cents+toCents(c.adjust.value)):'Confirma la colonia y revisa el pin antes de guardar.';
+      };
+      c.address.oninput=()=>{
+        if(c.address.value.trim()!==row.address)c.delivery_map_url.value='';
+        c.zone.value='';recalc();
+      };
+      c.delivery_map_url.oninput=()=>{c.zone.value='';recalc();};
+      c.zone.onchange=()=>{c.adjust.value=0;recalc();};
+      c.adjust.oninput=recalc;recalc();
+    }
     picker.wire(host);
   }
   async function detail(id){
@@ -236,7 +323,8 @@ async function pos(ctx) {
     const unpaid=row.total_cents-row.paid_cents;
     const mapUrl=deliveryMapUrl(row);
     const location=[row.delivery_zone_name,row.delivery_postal_code && 'C.P. '+row.delivery_postal_code].filter(Boolean).join(' · ');
-    const controls=(row.can_edit?button('Editar pedido','data-edit-order'):'')+
+    const refundable=ctx.can('orders.refund')&&['accepted','preparing','ready','delivered'].includes(row.state)?row.payments.filter(p=>p.remaining>0):[];
+    const controls=(refundable.length?button('Registrar devolución','data-return','danger'):'')+(row.can_edit?button('Editar pedido','data-edit-order'):'')+
       (!['closed','cancelled'].includes(row.state)?button(row.customer_id?'Cambiar cliente vinculado':'Vincular cliente','data-link-customer','','users'):'')+
       (row.state==='pending'?button(row.attendant_id?'Cambiar mesero':'Asignar mesero','data-assign-attendant'):'')+
       (step&&(row.state!=='delivered'||canPay&&unpaid===0)?button(step[1],'data-progress','primary'):'')+
@@ -258,13 +346,43 @@ async function pos(ctx) {
         esc(item.name),item.quantity,money(item.price_cents),esc(item.notes)+(stockMessage(item)?'<p>'+esc(stockMessage(item))+'</p>':'')
       ]))))+orderEdits(row.edits)+
       printStatus(row.point_print,'comanda')+printStatus(row.ticket_print,'ticket')+
-      (row.payments.length?panel('Pagos',table(['Método','Importe','Propina'],row.payments.map(payment=>[esc(labelState(payment.method)),money(payment.cents),money(payment.tip_cents)]))):'')+
+      (row.payments.length?panel('Pagos',table(['Método','Importe','Devuelto','Propina vigente'],row.payments.map(payment=>[esc(labelState(payment.method)),money(payment.cents),money(payment.cents-payment.remaining),money(payment.remaining?payment.tip_cents:0)]))):'')+
       '<div class="tools">'+controls+
       (pendingPrint?button('Actualizar impresión','data-refresh-print'):'')+'</div>');
     const finish=()=>{$('#dialog').close();return ctx.reload();};
     on(host,'[data-edit-order]',()=>edit(row));
     on(host,'[data-progress]',()=>patchOrder(ctx,'/orders',row,step[0]).then(finish));
-    on(host,'[data-cancel]',()=>dialogForm('Cancelar pedido',named('reason','Motivo'),form=>patchOrder(ctx,'/orders',row,'cancelled',parsed(form).reason),ctx.reload,'Confirmar cancelación'));
+    on(host,'[data-cancel]',()=>{
+      const prepared=['preparing','ready'].includes(row.state);
+      const recoverable=ctx.can('inventory.adjust')?row.items.filter(i=>i.can_restore):[];
+      const stock=prepared?select('stock_action','Insumos utilizados','',[['','Seleccionar…'],['consumed','Ya se usaron · conservar consumo'],
+        ...(recoverable.length?[['restore','Sin utilizar · reintegrar todo'],['partial','Reintegrar por platillo']]:[])])+
+        '<div class="full" data-unused hidden><p>Indica las unidades que no se prepararon. Deja en cero lo que se consumió.</p>'+
+        recoverable.map(i=>field('unused_'+i.id,i.name+' · de '+i.quantity,0,{type:'number',min:0,max:i.quantity,step:1})).join('')+'</div>'+
+        '<p class="full">Solo se reintegran ingredientes descontados al preparar. Los insumos de control manual se ajustan en Inventario.</p>':'';
+      const cancel=dialogForm('Cancelar pedido',named('reason','Motivo')+stock,form=>{
+        const stock_action=form.elements.stock_action?.value;
+        const unused=stock_action==='partial'?recoverable.map(i=>({item_id:i.id,quantity:Number(form.elements['unused_'+i.id].value)})).filter(i=>i.quantity):undefined;
+        return patch(ctx.api,'/orders/'+id+'/state',{version:row.version,state:'cancelled',reason:form.elements.reason.value,stock_action,unused});
+      },ctx.reload,'Confirmar cancelación');
+      if(prepared)cancel.elements.stock_action.onchange=()=>{
+        const panel=cancel.querySelector('[data-unused]');
+        panel.hidden=cancel.elements.stock_action.value!=='partial';
+        for(const field of panel.querySelectorAll('input'))field.disabled=panel.hidden;
+      };
+    });
+    on(host,'[data-return]',()=>{
+      const requestId=crypto.randomUUID();
+      const fields=select('payment_id','Pago original','',[['','Selecciona un pago'],...refundable.map(p=>[p.id,'#'+p.id+' · '+labelState(p.method)+' · '+money(p.remaining)+' pendiente de devolución · propina '+money(p.tip_cents)])])+
+        cash('cents','Devolver del consumo (MXN)')+named('reason','Motivo')+
+        '<p class="full">Registra una devolución ya realizada por el mismo medio. Al devolver todo el saldo se incluye la propina completa. Esta pantalla no envía dinero ni cancela la orden.</p>'+
+        '<label class="full"><input type="checkbox" name="confirmed" required> Confirmo la devolución al cliente.</label>';
+      return dialogForm('Registrar devolución',fields,form=>{
+        const data=parsed(form,{number:['payment_id'],cash:['cents'],bool:['confirmed']});
+        const p=refundable.find(pay=>pay.id===data.payment_id);
+        return post(ctx.api,'/orders/'+id+'/returns',{...data,request_id:requestId,expected_balance:p.remaining,version:row.version});
+      },ctx.reload,'Registrar devolución');
+    });
     on(host,'[data-print]',async control=>{
       control.disabled=true;
       const kind=control.dataset.print;
@@ -297,13 +415,12 @@ async function pos(ctx) {
     });
   }
   on(ctx.host,'[data-new]',()=>newOrder());
-  on(ctx.host,'[data-order]',control=>detail(Number(control.dataset.order)));
-  on(ctx.host,'[data-table]',control=>{
-    const row=findRow(tables,control,'table');
-    return row.order_id?detail(row.order_id):newOrder(row.id);
-  });
   on(ctx.host,'[data-cash]',()=>cashDesk(ctx));
   await openNew(ctx,()=>newOrder());
+  const wake=()=>{if(ctx.active()&&!document.hidden)void refresh();};
+  const timer=setInterval(wake,5000);
+  document.addEventListener('visibilitychange',wake);
+  return ()=>{clearInterval(timer);clearTimeout(searchTimer);document.removeEventListener('visibilitychange',wake);sounds?.close();};
 }
 
 async function kitchen(ctx) {
@@ -311,7 +428,11 @@ async function kitchen(ctx) {
     '<div role="status" class="order-changes" data-kitchen-status hidden></div><div id="kitchen-body"></div>';
   const body=$('#kitchen-body');
   const status=ctx.host.querySelector('[data-kitchen-status]');
-  let lastEdit=new Map();
+  let lastEdit=new Map(),page=1;
+  const pageSize=30;
+  const pager=document.createElement('div');
+  pager.className='tools';
+  body.before(pager);
   let view='';
   let busy=false;
   async function draw(){
@@ -320,7 +441,10 @@ async function kitchen(ctx) {
     try{
       const rows=await ctx.api('/kitchen');
       if(!ctx.active())return;
-      const nextView=JSON.stringify(rows);
+      const pages=Math.max(1,Math.ceil(rows.length/pageSize));
+      page=Math.min(page,pages);
+      const nextView=JSON.stringify([page,rows]);
+      if (status.dataset.offline){delete status.dataset.offline;status.hidden=true;}
       if (nextView===view) return;
       const updated=[];
       const current=new Map(rows.map(row=>[row.id,row.edits?.[0]?.version]));
@@ -333,7 +457,13 @@ async function kitchen(ctx) {
         status.hidden=false;
         status.textContent='Cambios en cocina · '+updated.join(', ');
       }
-      body.innerHTML=rows.length?'<div class="kitchen-grid">'+rows.map(row=>'<article class="kitchen-card"><div class="panel-title"><div><h2>Comanda #'+row.id+
+      pager.innerHTML=pages>1?button('Anterior','data-prev')+'<span>'+rows.length+' comandas · '+page+' de '+pages+'</span>'+button('Siguiente','data-next'):'';
+      if(pages>1){
+        pager.querySelector('[data-prev]').disabled=page===1;
+        pager.querySelector('[data-next]').disabled=page===pages;
+        on(pager,'[data-prev]',()=>{page--;return draw();});on(pager,'[data-next]',()=>{page++;return draw();});
+      }
+      body.innerHTML=rows.length?'<div class="kitchen-grid">'+rows.slice((page-1)*pageSize,page*pageSize).map(row=>'<article class="kitchen-card"><div class="panel-title"><div><h2>Comanda #'+row.id+
         '</h2><p>'+esc(row.table_name || labelState(row.channel))+' · '+esc(fmtTime(row.created_at))+'</p></div>'+stateBadge(row.state)+'</div>'+
         (row.attendant_name?'<p><strong>Mesero</strong> · '+esc(row.attendant_name)+'</p>':'')+
         orderGroups(row.items,items=>'<ul>'+items.map(item=>'<li><strong>'+item.quantity+' × '+esc(item.name)+'</strong>'+
@@ -346,7 +476,7 @@ async function kitchen(ctx) {
   }
   await draw();
   on(ctx.host,'[data-refresh]',draw);
-  const timer=setInterval(()=>{if(!document.hidden && !$('#dialog').open) draw().catch(()=>{});},5000);
+  const timer=setInterval(()=>{if(!document.hidden && !$('#dialog').open) draw().catch(()=>{status.hidden=false;status.dataset.offline='1';status.textContent='Cocina sin actualizar. Reconectando…';});},5000);
   return ()=>clearInterval(timer);
 }
 

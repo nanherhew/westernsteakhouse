@@ -1,3 +1,4 @@
+import {publishedMenu} from '../server/orders.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -40,11 +41,11 @@ test('carga la carta una sola vez, guarda los cuatro cortes por separado y aplic
   assert.equal(byName.Tacos.variants.find(row=>row.name==='Asada').id,existingVariant);
   assert.equal(byName.Tacos.description,'Descripción propia');
   assert.equal(byName.Cervezas.variants.length,7);
-  assert.equal((await app.request('/api/public/menu')).body.products.length,0);
+  assert.equal(({body:publishedMenu(app.db)}).body.products.length,0);
   assert.equal((await call('/products/'+potato.id,'PATCH',{
     name:potato.name,category:potato.category,price_cents:potato.price_cents,available:true,published:true,version:potato.version
   })).status,200);
-  const publicPotato = (await app.request('/api/public/menu')).body.products[0];
+  const publicPotato = ({body:publishedMenu(app.db)}).body.products[0];
   assert.equal(publicPotato.id,potato.id);
   assert.ok(!('photo_path' in publicPotato));
 
@@ -73,7 +74,7 @@ test('la actualización de precios reutiliza nombres anteriores y conserva preci
     items:[{product_id:product.id,variant_id:priorIds['7Up'],quantity:2}]});
   importWesternMenu(app.db,{pricesOnly:true});
   assert.deepEqual(importWesternMenu(app.db,{pricesOnly:true}),{added:0,updated:0,variantsAdded:0,variantsUpdated:0});
-  const drinks=(await app.request('/api/public/menu')).body.products.find(row=>row.id===product.id);
+  const drinks=({body:publishedMenu(app.db)}).body.products.find(row=>row.id===product.id);
   const options=Object.fromEntries(drinks.variants.map(row=>[row.name,row]));
   assert.equal(drinks.price_cents,2500);
   assert.equal(options['Manzanita 355 ml'].id,priorIds['Manzanita Sol']);

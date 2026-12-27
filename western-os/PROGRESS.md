@@ -171,3 +171,9 @@ La Point imprime la dirección escrita, colonia, código postal y referencias de
 El ticket de la Point muestra folio, fecha y hora de Listo, quién atendió y la mesa si corresponde. Las columnas muestran cantidad, descripción e importe. Los nombres largos continúan en la línea siguiente y el total se destaca al pie. El ticket no incluye códigos QR ni de barras.
 
 Pasaron 29 pruebas de Node.js y el recorrido de Chromium en ocho resoluciones. Se verificó el contenido que recibe una Point simulada para los tickets de mesa y domicilio. Queda por comprobar la impresión en papel en la terminal del restaurante.
+
+## Carta por WhatsApp y correcciones operativas
+
+Carta ligera por categorías, porciones, varias salsas, notas y revisión del mensaje. Los precios públicos siguen el tríptico. La migración 020 actualiza cinco diferencias en variantes del POS. Caja requiere confirmar entrega, pago, método y fecha real. Las modificaciones de comida devuelven pedidos listos a preparación. Ventas consulta pendientes y fallos de impresión. Se validan existencias reservadas, devoluciones de pagos y reintegros completos o parciales de insumos. Ventas y Cocina permiten consultar más de 150 pedidos.
+
+Pasaron 37 pruebas de Node y Chromium en ocho tamaños. Se probaron WhatsApp, recarga del borrador, pin opcional y navegación publicada de GitHub Pages. Point se verificó con simulador. El despliegue en AWS requiere acceso al servidor. Ejecutar scripts/actualizar-carta.sh desde la instalación actualizada crea respaldo, migra y reinicia el servicio. La carta pública usa el catálogo aprobado del tríptico y requiere actualizar sus datos para reflejar cambios posteriores del POS.

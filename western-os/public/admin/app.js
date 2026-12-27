@@ -5,7 +5,7 @@ const views={
   pos:{ label:'Punto de venta',mobile:'Ventas',icon:'shopping-cart',permissions:['orders.manage'],group:'Operación',load:()=>import('./operations.js') },
   cocina:{ label:'Cocina',mobile:'Cocina',icon:'cooking-pot',permissions:['kitchen.manage'],group:'Operación',load:()=>import('./operations.js') },
   reservas:{ label:'Reservaciones',mobile:'Reservas',icon:'calendar-days',permissions:['events.manage'],group:'Operación',load:()=>import('./operations.js') },
-  menu:{ label:'Menú público',icon:'utensils',permissions:['menu.manage'],group:'Operación',load:()=>import('./operations.js') },
+  menu:{ label:'Catálogo del POS',icon:'utensils',permissions:['menu.manage'],group:'Operación',load:()=>import('./operations.js') },
   costos:{ label:'Costos y recetas',mobile:'Costos',icon:'calculator',permissions:['costs.read'],group:'Administración',load:()=>import('./costs.js') },
   compras:{ label:'Compras',icon:'package',permissions:['supply.manage'],group:'Administración',load:()=>import('./operations.js') },
   inventario:{ label:'Inventario',icon:'box',permissions:['inventory.read'],group:'Administración',load:()=>import('./operations.js') },
@@ -36,7 +36,7 @@ async function api(path,{method='GET',data,signal}={}) {
   if (response.status===204) return null;
   const value=await response.json();
   if (!response.ok) {
-    const details=value.issues?.map(issue=>issue.field).filter(Boolean).slice(0,3).join(', ');
+    const details=value.issues?.map(issue=>issue.field==='delivery_map_url'?'Pega un enlace de Google Maps válido':issue.field).filter(Boolean).slice(0,3).join(', ');
     throw new Error((value.error || 'No se completó la solicitud.')+(details?' ('+details+')':''));
   }
   return value;

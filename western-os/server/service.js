@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { publicCard } from './customers.js';
 import { audit, transaction } from './db.js';
 import { createCostReader, recipeView } from './costs.js';
-import { createOrder, publishedMenu, trackOrder } from './orders.js';
+import { groups } from "../../assets/carta/datos.mjs";
+import { trackOrder } from './orders.js';
 import { cents, changed, day, found, HttpError, id, label, localDay, pathId, requirePermission, text, versioned } from './core.js';
 import { createIpRateLimiter } from './rate-limit.js';
 
@@ -27,11 +28,8 @@ export function publicRouter(db,config) {
     message: { error: 'Recibimos demasiadas solicitudes. Inténtalo de nuevo en unos minutos.' }
   });
   const createLimit = publicLimit(20,15);
-  router.get('/menu',publicLimit(100,5),(_req,res) => res.json(publishedMenu(db)));
-  router.post('/orders',createLimit,(req,res) => {
-    if (req.body?.website) throw new HttpError(422,'No fue posible recibir el pedido.');
-    res.status(201).json(createOrder(db,config,req.body));
-  });
+  router.get('/menu',publicLimit(100,5),(_req,res)=>res.json({groups,channel:'whatsapp'}));
+  router.post('/orders',(_req,res)=>res.status(410).json({error:'Abre la carta actual y confirma tu pedido por WhatsApp.',menu:'/menu'}));
   router.post('/order-status',publicLimit(60,5),(req,res) => {
     const { key } = z.object({ key:z.string().regex(/^[\w-]{43}$/) }).parse(req.body);
     res.json(trackOrder(db,key));
@@ -42,6 +40,7 @@ export function publicRouter(db,config) {
     checkHoneypot(value);
     const today = localDay(config.zone);
     const now = new Intl.DateTimeFormat('en-GB',{ timeZone:config.zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23' }).format();
+    if(value.booked_time>='01:00'&&value.booked_time<'13:00') throw new HttpError(422,'Elige un horario de 1 p. m. a antes de la 1 a. m.');
     if (value.booked_on<today || (value.booked_on===today && value.booked_time<=now) || value.booked_on>dateAt(today,365)) {
       throw new HttpError(422,'Selecciona una fecha y hora futuras dentro de los próximos doce meses.');
     }
@@ -70,7 +69,7 @@ function filters(req,zone) {
 const financialSQL = `SELECT booked_on AS day,
   SUM(CASE WHEN type='income' THEN cents ELSE 0 END) AS income,
   SUM(CASE WHEN type='expense' THEN cents ELSE 0 END) AS expense,
-  SUM(CASE WHEN category='Venta' AND order_payment_id IS NOT NULL THEN cents ELSE 0 END) AS sales
+  SUM(CASE WHEN category='Venta' AND order_payment_id IS NOT NULL THEN cents WHEN return_id IS NOT NULL THEN -cents ELSE 0 END) AS sales
   FROM financial_transactions WHERE branch_id=? AND booked_on BETWEEN ? AND ? GROUP BY booked_on ORDER BY booked_on`;
 
 function csvCell(value) {
@@ -124,7 +123,7 @@ export function serviceRouter(db,config) {
         const value=byDay.get(cursor) ?? {sales:0,income:0,expense:0};
         chart.push(allows('finance.manage')?{ day:cursor,sales:value.sales,income:value.income,expense:value.expense }:{ day:cursor,sales:value.sales });
       }
-      const salesRange=(first,last)=>db.prepare(`SELECT COALESCE(SUM(cents),0) AS total FROM financial_transactions WHERE branch_id=? AND order_payment_id IS NOT NULL AND booked_on BETWEEN ? AND ?`).get(branch,first,last).total;
+      const salesRange=(first,last)=>db.prepare(`SELECT COALESCE(SUM(CASE WHEN return_id IS NULL THEN cents ELSE -cents END),0) AS total FROM financial_transactions WHERE branch_id=? AND (order_payment_id IS NOT NULL OR return_id IS NOT NULL) AND booked_on BETWEEN ? AND ?`).get(branch,first,last).total;
       const weekDay=(new Date(today+'T00:00:00Z').getUTCDay()+6)%7;
       financial={ today:salesRange(today,today),week:salesRange(dateAt(today,-weekDay),today),month:salesRange(today.slice(0,8)+'01',today),
         period:rows.reduce((sum,row)=>sum+row.sales,0) };

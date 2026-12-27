@@ -1,3 +1,4 @@
+import {publishedMenu} from '../server/orders.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -72,7 +73,7 @@ test('entrega, variante y mesero atraviesan el pedido, la comanda y la impresió
   const base={name:'Tacos',category:'Tacos',price_cents:3500,available:true,published:true};
   const product=await call('/products','POST',{...base,variants:[{name:'Bistec',price_cents:4100,recipe_id:recipe.id},{name:'Pastor'}]});
   assert.equal(product.status,201);
-  const menu=await app.request('/api/public/menu');
+  const menu={body:publishedMenu(app.db)};
   const { variants }=menu.body.products[0];
   assert.equal(variants.length,2);
   assert.equal(variants[1].price_cents,null);
@@ -93,11 +94,9 @@ test('entrega, variante y mesero atraviesan el pedido, la comanda y la impresió
   const input={request_id:randomUUID(),channel:'delivery',delivery_zone_id:free.id,address:'Domicilio ficticio',
     contact_name:'Cliente de prueba',phone:'993 111 2222',method:'cash',
     items:[{product_id:product.body.id,variant_id:variants[0].id,quantity:2}]};
-  const publicOrder=data=>app.request('/api/public/orders',{method:'POST',data});
-  assert.equal((await publicOrder({...input,items:[{product_id:product.body.id,quantity:2}]})).status,409);
-  assert.equal((await publicOrder({...input,delivery_fee_adjustment_cents:100})).status,422);
-  assert.equal((await publicOrder({...input,attendant_id:staff.body.id})).status,422);
-  const order=await publicOrder(input);
+  assert.equal((await app.request('/api/public/orders',{method:'POST',data:input})).status,410);
+  assert.equal((await call('/orders','POST',{...input,items:[{product_id:product.body.id,quantity:2}]})).status,409);
+  const order=await call('/orders','POST',{...input,request_id:randomUUID()});
   assert.equal(order.status,201);
   assert.equal(order.body.total_cents,8200);
   const path='/orders/'+order.body.id;
@@ -113,7 +112,7 @@ test('entrega, variante y mesero atraviesan el pedido, la comanda y la impresió
     version:free.version,name:free.name,fee_cents:2500,distance_m:free.distance_m,postal_code:free.postal_code,active:true
   })).status,200);
   assert.equal((await call(path)).body.total_cents,8200);
-  const repriced=await publicOrder({...input,request_id:randomUUID()});
+  const repriced=await call('/orders','POST',{...input,request_id:randomUUID()});
   assert.equal(repriced.body.total_cents,10700);
   const pos={...input,request_id:randomUUID(),expected_delivery_fee_cents:2500};
   assert.equal((await call('/orders','POST',{...pos,expected_delivery_fee_cents:0})).status,409);

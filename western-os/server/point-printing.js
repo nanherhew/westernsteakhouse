@@ -51,7 +51,7 @@ function contactLines(order,legacy=false) {
 }
 
 function receiptHeader(db,order,zone,attendant) {
-  const ready = db.prepare("SELECT created_at FROM order_history WHERE order_id=? AND state='ready' ORDER BY id LIMIT 1").get(order.id);
+  const ready = db.prepare("SELECT created_at FROM order_history WHERE order_id=? AND state='ready' ORDER BY id DESC LIMIT 1").get(order.id);
   const date = new Date((ready?.created_at ?? order.created_at).replace(' ','T')+'Z');
   const calendar = new Intl.DateTimeFormat('es-MX',{ day:'2-digit',month:'2-digit',year:'numeric',timeZone:zone });
   const clock = new Intl.DateTimeFormat('es-MX',{ hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:zone });
@@ -90,7 +90,7 @@ function receiptItem(item,amount,width) {
   const indent = ' '.repeat(receiptQuantityWidth);
   const continuedWidth = receiptWidth - receiptQuantityWidth;
   const [description,...continued] = wrapReceiptLine(printable(item.name),continuedWidth-1-width,continuedWidth);
-  const notes = printable(item.notes);
+  const notes = deliveryText(item.notes);
   return [
     receiptRow(item.quantity,description,amount,width),
     ...continued.map(line => indent+line),
@@ -141,14 +141,15 @@ function printParts(db,order,zone,{ kind,updated,reprint }) {
     edit ? (receipt?'{b}TICKET ACTUALIZADO{/b}':'{b}COMANDA ACTUALIZADA{/b}') : '',
     !receipt && acceptance ? 'Aceptado a las ' + time(acceptance.created_at) + (acceptedBy ? ' / ' + acceptedBy : '') : '',
     edit ? 'Cambio a las ' + time(edit.edited_at) + (editor ? ' / ' + editor : '') : '',
-    edit ? 'Motivo: ' + printable(edit.reason) : '',
+    edit ? 'Motivo: ' + deliveryText(edit.reason) : '',
     !receipt && attendant && attendant!==acceptedBy ? 'Mesero: ' + attendant : ''
   ].filter(Boolean).join(lineBreak) + lineBreak;
   const items = db.prepare('SELECT name,quantity,price_cents,notes,diner_number FROM order_items WHERE order_id=? ORDER BY id').all(order.id);
   const separated = items.some(item=>item.diner_number!==null);
 
   const parts = [];
-  let body = '';
+  const note=deliveryText(order.notes);
+  let body = !receipt && note ? '{b}NOTA GENERAL{/b}'+lineBreak+note+lineBreak : '';
   // Leave room for the part label in long orders.
   const amountWidth = receipt ? Math.max(9,...items.map(item=>money(item.quantity*item.price_cents).length)) : 0;
   const itemsHeading = receipt
@@ -164,7 +165,7 @@ function printParts(db,order,zone,{ kind,updated,reprint }) {
       subtotal += lineTotal;
       const block = receipt ? receiptItem(item,money(lineTotal),amountWidth) :
         '{b}' + item.quantity + ' x ' + printable(item.name) + '{/b}' + lineBreak +
-        (item.notes ? '  Nota: ' + printable(item.notes) + lineBreak : '');
+        (item.notes ? '  Nota: ' + deliveryText(item.notes) + lineBreak : '');
       if (body && body.length + prefix.length + block.length > bodyLimit) {
         parts.push({ items:body,footer:'' });
         body = '';
@@ -251,9 +252,9 @@ export async function processPointPrint(db,printer,{ fetchPoint=fetch, now=Date.
 
   const change = (state,delay=0,action=job.action_id) => db.prepare(`UPDATE point_print_jobs
     SET state=?,next_attempt_at=?,action_id=? WHERE id=? AND next_attempt_at=?`).run(state,now+delay,action,job.id,lease);
-  const wasCancelled = () => db.prepare(`SELECT state='cancelled' OR EXISTS (
+  const wasCancelled = () => db.prepare(`SELECT state='cancelled' OR (?='ticket' AND state='preparing') OR EXISTS (
     SELECT 1 FROM point_print_jobs WHERE order_id=? AND document_kind=? AND revision>?
-  ) AS cancelled FROM orders WHERE id=?`).get(job.order_id,job.document_kind,job.revision,job.order_id).cancelled;
+  ) AS cancelled FROM orders WHERE id=?`).get(job.document_kind,job.order_id,job.document_kind,job.revision,job.order_id).cancelled;
   const expired = now >= job.expires_at;
   try {
     if (job.action_id) {

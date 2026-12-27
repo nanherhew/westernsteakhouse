@@ -1,3 +1,4 @@
+import {publishedMenu,createOrder} from '../server/orders.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -124,8 +125,8 @@ test('gramaje, rendimiento, subrecetas, versiones, compras, precio publicado y r
   assert.equal((await call('/purchases','POST',purchase)).status,409);
   assert.equal((await call('/inventory')).body[0].stock,3000);
   assert.equal((await call('/costs/recipes/'+dish.body.id)).body.metrics.direct_cents,3000);
-  const published=await app.request('/api/public/menu');
-  assert.deepEqual(published.body.products,[{id:product.body.id,name:'Corte al fuego',category:'Cortes',description:'Prueba',price_cents:14500,available:1}]);
+  const published={body:publishedMenu(app.db)};
+  assert.deepEqual(published.body.products.map(p=>({...p})),[{id:product.body.id,name:'Corte al fuego',category:'Cortes',description:'Prueba',price_cents:14500,available:1}]);
   const folder=mkdtempSync(join(tmpdir(),'western-test-'));
   t.after(()=>rmSync(folder,{force:true,recursive:true}));
   const destination=join(folder,'respaldo.sqlite');
@@ -136,7 +137,7 @@ test('gramaje, rendimiento, subrecetas, versiones, compras, precio publicado y r
   restored.close();
 });
 
-test('pedido público al POS, comanda, stock, cobro idempotente, caja, contacto y reservas',async t=>{
+test('seguimiento de un pedido web histórico, POS, comanda, stock, cobro idempotente, caja, contacto y reservas',async t=>{
   const app=await harness();
   t.after(app.close);
   const owner=await app.login();
@@ -146,25 +147,27 @@ test('pedido público al POS, comanda, stock, cobro idempotente, caja, contacto 
   const product=(await call('/products','POST',{name:'Corte al fuego',category:'Cortes',recipe_id:dish.id,price_cents:12000,available:true,published:true})).body;
   const data={request_id:randomUUID(),channel:'pickup',contact_name:'Cliente de prueba',phone:'993 111 2222',method:'cash',items:[{product_id:product.id,quantity:2,price_cents:2}]};
   const publicCall=(path,body)=>app.request('/api/public'+path,{method:'POST',data:body});
-  const order=await publicCall('/orders',data);
-  assert.equal(order.status,201,JSON.stringify(order.body));
+  assert.equal((await publicCall('/orders',data)).status,410);
+  assert.equal(app.db.prepare('SELECT count(*) AS n FROM orders').get().n,0);
+  const order={body:createOrder(app.db,app.config,data)};
   assert.equal(order.body.total_cents,24000);
   const orderId=order.body.id;
-  assert.equal((await publicCall('/orders',data)).body.id,orderId);
-  assert.equal((await publicCall('/orders',{...data,contact_name:'Cambio'})).status,409);
+  assert.equal(createOrder(app.db,app.config,data).id,orderId);
+  assert.throws(()=>createOrder(app.db,app.config,{...data,contact_name:'Cambio'}),{status:409});
   const track=await publicCall('/order-status',{key:order.body.tracking});
   assert.equal(track.status,200);
   assert.equal(track.body.state,'pending');
   assert.equal(track.body.phone,undefined);
+  assert.deepEqual(Object.keys(track.body.items[0]).sort(),['name','quantity']);
   const pos=await call('/orders');
   assert.equal(pos.body[0].source,'web');
+  assert.equal((await call('/orders/'+orderId+'/state','PATCH',{version:1,state:'accepted'})).status,409);
+  assert.equal((await call('/inventory/'+item.id+'/adjust','POST',{quantity:700,expected:0,reason:'Conteo inicial'})).status,204);
   const accepted=await call('/orders/'+orderId+'/state','PATCH',{version:1,state:'accepted'});
   assert.equal(accepted.status,200);
   const kitchen=(await call('/kitchen')).body;
   assert.equal(kitchen[0].items[0].quantity,2);
   assert.equal(kitchen[0].total_cents,undefined);
-  assert.equal((await call('/kitchen/'+orderId+'/state','PATCH',{version:2,state:'preparing'})).status,409);
-  assert.equal((await call('/inventory/'+item.id+'/adjust','POST',{quantity:700,expected:0,reason:'Conteo inicial'})).status,204);
   assert.equal((await call('/kitchen/'+orderId+'/state','PATCH',{version:2,state:'preparing'})).status,200);
   assert.equal((await call('/kitchen/'+orderId+'/state','PATCH',{version:2,state:'preparing'})).status,409);
   assert.equal((await call('/inventory')).body[0].stock,400);
