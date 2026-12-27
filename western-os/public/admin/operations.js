@@ -588,7 +588,7 @@ async function settings(ctx) {
       field('show_notes','Mostrar notas de cada platillo',values.show_notes,{type:'checkbox'})+
       '<p class="full">Se aplica a los próximos tickets y reimpresiones. El folio, los platillos, los importes y el total aparecen siempre.</p>'+
       '<div class="full"><strong>Vista previa de ejemplo</strong><pre data-ticket-preview style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></div>'+
-      button('Restablecer valores iniciales','type="button" data-ticket-reset'),
+      button('Restablecer valores iniciales','type="button" data-ticket-reset')+button('Imprimir prueba en Point','data-ticket-test')+'<p class="full" data-test-status role="status"></p>',
       form=>ctx.api('/ticket-settings',{method:'PUT',data:read(form)}),ctx.reload);
     function read(form){return {heading:form.elements.heading.value,message:form.elements.message.value,
       show_contact:form.elements.show_contact.checked,show_notes:form.elements.show_notes.checked};}
@@ -596,6 +596,27 @@ async function settings(ctx) {
     const preview=()=>{const v=read(form);form.querySelector('[data-ticket-preview]').textContent=[v.heading,'Folio de ejemplo #123','Atendió: Mesero','Cuenta de mesa',
       '1 × Boneless 500 g       $250.00',v.show_notes?'Nota: Salsa aparte':'','Subtotal                $250.00','TOTAL                   $250.00',v.message,v.show_contact?'DATOS DEL CLIENTE\nA nombre de: Cliente de ejemplo':''].filter(Boolean).join('\n');};
     form.oninput=preview;
+    let testKey=crypto.randomUUID();
+    const testButton=form.querySelector('[data-ticket-test]');
+    const testStatus=form.querySelector('[data-test-status]');
+    testButton.onclick=async()=>{
+      if(!form.reportValidity())return;
+      testButton.disabled=true;testStatus.textContent='Enviando pedido ficticio a la Point…';
+      try{
+        const job=await ctx.api('/ticket-settings/print-test',{method:'POST',data:{request_id:testKey,settings:read(form)}});
+        testKey=crypto.randomUUID();
+        const poll=async()=>{
+          if(!testStatus.isConnected)return;
+          try{
+            const status=await ctx.api('/ticket-settings/print-test/'+job.id);
+            const labels={queued:'En cola',sent:'Enviada a la Point',printed:'Impresión confirmada por Point',failed:'Sin impresión confirmada. Revisa la terminal antes de repetir.',cancelled:'Cancelada'};
+            testStatus.textContent='Prueba #'+job.id+' · '+labels[status.state];
+            if(['queued','sent'].includes(status.state))setTimeout(poll,2000);else testButton.disabled=false;
+          }catch(error){testStatus.textContent=error.message;testButton.disabled=false;}
+        };await poll();
+      }catch(error){testStatus.textContent=error.message;testButton.disabled=false;}
+    };
+
     form.querySelector('[data-ticket-reset]').onclick=()=>{for(const [key,value] of Object.entries(defaults)){const control=form.elements[key];if(control.type==='checkbox')control.checked=value;else control.value=value;}preview();};
     preview();
   });

@@ -245,17 +245,18 @@ async function pointRequest(fetchPoint,printer,path,options={}) {
   return data;
 }
 
-export async function processPointPrint(db,printer,{ fetchPoint=fetch, now=Date.now() }={}) {
+export async function processPointPrint(db,printer,{ fetchPoint=fetch, now=Date.now(),testPrint=false }={}) {
+  const queue=testPrint?'point_test_jobs':'point_print_jobs';
   const lease = now + leaseLength;
   // An atomic claim and a stable key cover restarts and concurrent workers.
-  const job = db.prepare(`UPDATE point_print_jobs SET next_attempt_at=?
-    WHERE id=(SELECT id FROM point_print_jobs WHERE printer_suffix=? AND state IN ('queued','sent') ORDER BY id LIMIT 1)
+  const job = db.prepare(`UPDATE ${queue} SET next_attempt_at=?
+    WHERE id=(SELECT id FROM ${queue} WHERE printer_suffix=? AND state IN ('queued','sent') ORDER BY id LIMIT 1)
       AND next_attempt_at<=? RETURNING *`).get(lease,printer.suffix,now);
   if (!job) return;
 
-  const change = (state,delay=0,action=job.action_id) => db.prepare(`UPDATE point_print_jobs
+  const change = (state,delay=0,action=job.action_id) => db.prepare(`UPDATE ${queue}
     SET state=?,next_attempt_at=?,action_id=? WHERE id=? AND next_attempt_at=?`).run(state,now+delay,action,job.id,lease);
-  const wasCancelled = () => db.prepare(`SELECT state='cancelled' OR (?='ticket' AND state='preparing') OR EXISTS (
+  const wasCancelled = () => testPrint ? false : db.prepare(`SELECT state='cancelled' OR (?='ticket' AND state='preparing') OR EXISTS (
     SELECT 1 FROM point_print_jobs WHERE order_id=? AND document_kind=? AND revision>?
   ) AS cancelled FROM orders WHERE id=?`).get(job.document_kind,job.order_id,job.document_kind,job.revision,job.order_id).cancelled;
   const expired = now >= job.expires_at;
@@ -286,7 +287,7 @@ export async function processPointPrint(db,printer,{ fetchPoint=fetch, now=Date.
       const matching = terminals.filter(terminal => typeof terminal?.id === 'string' && terminal.id.toUpperCase().endsWith(printer.suffix));
       if (matching.length !== 1 || matching[0].operating_mode !== 'PDV') throw new PointError(true);
       terminalId = matching[0].id;
-      const saved = db.prepare('UPDATE point_print_jobs SET terminal_id=? WHERE id=? AND next_attempt_at=?')
+      const saved = db.prepare(`UPDATE ${queue} SET terminal_id=? WHERE id=? AND next_attempt_at=?`)
         .run(terminalId,job.id,lease);
       if (!saved.changes) return;
     }
@@ -323,6 +324,7 @@ export function startPointPrinter(db,printer) {
   const timer = setInterval(() => {
     if (running) return;
     running = processPointPrint(db,printer)
+      .then(()=>processPointPrint(db,printer,{testPrint:true}))
       .catch(() => console.error('No se pudo procesar la cola de impresión de Point.'))
       .finally(() => { running = null; });
   },1000);
@@ -330,4 +332,14 @@ export function startPointPrinter(db,printer) {
     clearInterval(timer);
     await running;
   };
+}
+
+export function sampleTicket(settings,zone,number) {
+  const time=new Intl.DateTimeFormat('es-MX',{timeZone:zone,dateStyle:'short',timeStyle:'short'}).format(new Date());
+  const item={name:'Boneless 500 g · BBQ',quantity:1,price_cents:25000,notes:settings.show_notes?'Salsa aparte':'',diner_number:null};
+  return [center('{b}PRUEBA · PEDIDO FICTICIO{/b}'),center(deliveryText(settings.heading)),
+    'Prueba #'+number,time,'Atendió: Mesero de prueba','Para recoger',printRule,
+    receiptRow('Cant.','Descripción','Importe',9),receiptItem(item,money(25000),9),
+    receiptTotals({channel:'pickup',total_cents:25000},25000),center(deliveryText(settings.message)),
+    settings.show_contact?'Cliente: Ejemplo de impresión':'',center('PRUEBA · SIN VALOR DE VENTA')].filter(Boolean).join(lineBreak);
 }

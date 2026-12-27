@@ -1,3 +1,4 @@
+import {sampleTicket} from './point-printing.js';
 import {ticketDefaults,ticketSchema,ticketSettings} from './ticket-settings.js';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -81,6 +82,25 @@ function csvCell(value) {
 
 export function serviceRouter(db,config) {
   const router = Router();
+  router.post('/ticket-settings/print-test',requirePermission('settings.manage'),(req,res)=>{
+    const value=z.object({request_id:z.uuid(),settings:ticketSchema}).parse(req.body);
+    if(!config.pointPrinter || req.user.branch_id!==1)throw new HttpError(409,'Configura la Point para imprimir la prueba.');
+    const result=transaction(db,()=>{
+      const previous=db.prepare('SELECT id,branch_id FROM point_test_jobs WHERE request_key=?').get(value.request_id);
+      if(previous){if(previous.branch_id!==req.user.branch_id)throw new HttpError(409,'Identificador de prueba ocupado.');return {id:previous.id};}
+      const recent=db.prepare('SELECT id FROM point_test_jobs WHERE branch_id=? AND expires_at>?').get(req.user.branch_id,Date.now()+590000);
+      if(recent)throw new HttpError(429,'Espera diez segundos antes de imprimir otra prueba.');
+      const number=Number(db.prepare('SELECT coalesce(max(id),0)+1 AS n FROM point_test_jobs').get().n);
+      const now=Date.now();
+      const id=db.prepare(`INSERT INTO point_test_jobs(branch_id,user_id,part,printer_suffix,content,request_key,next_attempt_at,expires_at)
+        VALUES(?,?,1,?,?,?,?,?)`).run(req.user.branch_id,req.user.id,config.pointPrinter.suffix,sampleTicket(value.settings,config.zone,number),value.request_id,now,now+600000).lastInsertRowid;
+      audit(db,req.user,'print-test','ticket',id);return {id};
+    });res.status(201).json(result);
+  });
+  router.get('/ticket-settings/print-test/:id',requirePermission('settings.manage'),(req,res)=>{
+    const row=found(db.prepare('SELECT id,state,expires_at FROM point_test_jobs WHERE id=? AND branch_id=?').get(pathId.parse(req.params.id),req.user.branch_id));
+    if(['queued','sent'].includes(row.state)&&Date.now()>=row.expires_at)row.state='failed';res.json(row);
+  });
   router.get('/ticket-settings',requirePermission('settings.manage'),(req,res)=>res.json({values:ticketSettings(db,req.user.branch_id),defaults:ticketDefaults}));
   router.put('/ticket-settings',requirePermission('settings.manage'),(req,res)=>{
     const value=ticketSchema.parse(req.body);

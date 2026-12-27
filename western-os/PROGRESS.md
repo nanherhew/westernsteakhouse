@@ -185,3 +185,7 @@ Se conserva el PNG original de LOGO COLOR.zip en la marca de portada, pie, carta
 ## Edición del ticket desde Configuración
 
 Gerencia y propietario pueden editar encabezado, mensaje final, datos de contacto y notas de partidas en Ticket de venta. Vista previa ilustrativa, restablecimiento de valores y guardado persistente por sucursal con auditoría. Se conserva la comanda operativa y se aplican los cambios al generar próximos tickets o reimpresiones. Los textos se escapan antes de enviar a Point. Pasaron las 37 pruebas existentes, una prueba adicional de configuración y autorización, el recorrido Chromium en ocho tamaños y una comprobación del editor móvil con guardado. La vista previa es ilustrativa y la impresión física sigue pendiente.
+
+## Impresión de prueba del ticket
+
+El editor incluye Imprimir prueba en Point. Usa el borrador del editor, genera un identificador de prueba y un pedido ficticio marcado PRUEBA. Guarda trabajos en una cola independiente de ventas, pagos e inventario. Comparte el transporte Point con las impresiones normales, con idempotencia, seguimiento y vencimiento de diez minutos. Acceso con settings.manage y límite de una prueba nueva cada diez segundos. Se verificó el transporte con Point simulada, reintento sin duplicación, ausencia de ventas y conservación de la configuración guardada. El botón móvil se verificó contra la cola local. La impresión en papel debe comprobarse en el restaurante.
