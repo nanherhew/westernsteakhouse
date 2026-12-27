@@ -205,3 +205,7 @@ Una consulta real reportó status expired en Point antes de vencer el plazo loca
 ## Retirada temporal del logo de impresión
 
 Por fallo reportado en la terminal física, tickets de venta y pruebas vuelven a enviarse como texto custom, con precios y total, sin conversión a imagen ni logo. Se retira el logo de la vista previa y su indicación en el editor. Las comandas y el manejo de expired se conservan. No se reenvían automáticamente trabajos fallidos ni se modifica SQLite manualmente. Pasaron 41 pruebas Node. El renderizador de imagen queda sin uso en el transporte para una investigación posterior.
+
+## Diagnóstico de fallos en Point
+
+El servicio registra el folio o número de prueba y una causa acotada cuando marca un trabajo como fallido. Distingue estados remotos, vencimiento local y errores HTTP. Los registros excluyen credenciales, respuestas completas de la API y contenido del ticket. La confirmación física sigue pendiente.

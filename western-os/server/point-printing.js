@@ -218,9 +218,10 @@ export function pointPrintStatus(db,orderId,kind='comanda') {
 }
 
 class PointError extends Error {
-  constructor(retryable) {
+  constructor(retryable,diagnostic) {
     super('Mercado Pago Point no completó la solicitud.');
     this.retryable = retryable;
+    this.diagnostic = diagnostic;
   }
 }
 
@@ -234,14 +235,14 @@ async function pointRequest(fetchPoint,printer,path,options={}) {
       signal:AbortSignal.timeout(5_000)
     });
   } catch {
-    throw new PointError(true);
+    throw new PointError(true,'sin respuesta de la API');
   }
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const conflict = 'idempotency_key_already_used';
     const keyUsed = data?.code === conflict ||
       (Array.isArray(data?.errors) && data.errors.some(error => error?.code === conflict));
-    throw new PointError(response.status >= 500 || [408,429].includes(response.status) || (response.status === 409 && !keyUsed));
+    throw new PointError(response.status >= 500 || [408,429].includes(response.status) || (response.status === 409 && !keyUsed),`API HTTP ${response.status}`);
   }
   return data;
 }
@@ -257,6 +258,11 @@ export async function processPointPrint(db,printer,{ fetchPoint=fetch, now=Date.
 
   const change = (state,delay=0,action=job.action_id) => db.prepare(`UPDATE ${queue}
     SET state=?,next_attempt_at=?,action_id=? WHERE id=? AND next_attempt_at=?`).run(state,now+delay,action,job.id,lease);
+  const fail = (reason) => {
+    const result = change('failed');
+    if (result.changes) console.warn(`[Point] ${testPrint?'prueba':job.document_kind} #${testPrint?job.id:job.order_id}: ${reason}`);
+    return result;
+  };
   const wasCancelled = () => testPrint ? false : db.prepare(`SELECT state='cancelled' OR (?='ticket' AND state='preparing') OR EXISTS (
     SELECT 1 FROM point_print_jobs WHERE order_id=? AND document_kind=? AND revision>?
   ) AS cancelled FROM orders WHERE id=?`).get(job.document_kind,job.order_id,job.document_kind,job.revision,job.order_id).cancelled;
@@ -267,27 +273,29 @@ export async function processPointPrint(db,printer,{ fetchPoint=fetch, now=Date.
       const action = await pointRequest(fetchPoint,printer,path);
       const state = action?.status;
       if (state === 'processed') return change('printed');
-      if (state === 'expired') return change('failed');
-      if (state === 'failed' || state === 'canceled') return change(state === 'canceled' && wasCancelled() ? 'cancelled' : 'failed');
+      if (state === 'expired' || state === 'failed' || state === 'canceled') {
+        return state === 'canceled' && wasCancelled() ? change('cancelled') : fail(`Point reportó ${state}`);
+      }
       if (state === 'created' && (expired || wasCancelled())) {
         await pointRequest(fetchPoint,printer,path+'/cancel',{
           method:'POST',
           headers:{ 'X-Idempotency-Key':'cancel-' + job.request_key }
         });
-        return change(wasCancelled() ? 'cancelled' : 'failed');
+        return wasCancelled() ? change('cancelled') : fail('venció el plazo sin confirmación de Point');
       }
-      return expired ? change('failed') : change('sent',pollDelay);
+      return expired ? fail('venció el plazo sin confirmación de Point') : change('sent',pollDelay);
     }
     if (wasCancelled()) return change('cancelled');
-    if (expired) return change('failed');
+    if (expired) return fail('venció en la cola antes de obtener confirmación de envío');
 
     let terminalId = job.terminal_id;
     if (!terminalId) {
       const result = await pointRequest(fetchPoint,printer,'/list?limit=50&offset=0');
       const terminals = result?.data?.terminals;
-      if (!Array.isArray(terminals)) throw new PointError(true);
+      if (!Array.isArray(terminals)) throw new PointError(true,'la API no devolvió una lista de terminales');
       const matching = terminals.filter(terminal => typeof terminal?.id === 'string' && terminal.id.toUpperCase().endsWith(printer.suffix));
-      if (matching.length !== 1 || matching[0].operating_mode !== 'PDV') throw new PointError(true);
+      if (matching.length !== 1) throw new PointError(true,'no hay una terminal única para el sufijo configurado');
+      if (matching[0].operating_mode !== 'PDV') throw new PointError(true,'la terminal configurada no está en modo PDV');
       terminalId = matching[0].id;
       const saved = db.prepare(`UPDATE ${queue} SET terminal_id=? WHERE id=? AND next_attempt_at=?`)
         .run(terminalId,job.id,lease);
@@ -313,12 +321,12 @@ export async function processPointPrint(db,printer,{ fetchPoint=fetch, now=Date.
         content
       })
     });
-    if (typeof action?.id !== 'string' || !action.id) throw new PointError(true);
+    if (typeof action?.id !== 'string' || !action.id) throw new PointError(true,'la API no devolvió un identificador de impresión');
     change('sent',pollDelay,action.id);
   } catch (error) {
     if (!(error instanceof PointError)) throw error;
     if (error.retryable && !expired) change(job.action_id ? 'sent' : 'queued',retryDelay);
-    else change('failed');
+    else fail(error.diagnostic);
   }
 }
 
