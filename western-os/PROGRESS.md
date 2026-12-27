@@ -197,3 +197,7 @@ Los tickets de venta y de prueba se convierten a PNG de 384 píxeles con el logo
 La API de Terminals documenta el subtipo image con contenido Base64: https://www.mercadopago.com.mx/developers/es/docs/mp-point/configure-printings . Se conserva la cola, estados, cancelación e idempotencia. No se añaden migraciones. El actualizador instala las dependencias fijadas mediante npm ci antes de cargar la aplicación.
 
 Validación local: 40 pruebas Node aprobadas, recorrido Chromium en ocho tamaños y prueba del botón móvil con Point simulada. Se comprobó PNG válido con logo, alineación, contenido escapado, importes y entrega, reintento con igual imagen y clave, y ausencia de ventas, pagos y movimientos de inventario para la prueba. Se revisó visualmente una imagen de ejemplo. No se publicó ni desplegó; queda pendiente verificar tamaño y contraste del papel en la Point física.
+
+## Expiración remota de impresiones
+
+Una consulta real reportó status expired en Point antes de vencer el plazo local. El procesador ahora marca esa acción fallida inmediatamente y permite avanzar la cola, sin reenviar la acción vencida ni marcarla impresa. Pasaron 41 pruebas Node, incluida la reproducción con una segunda impresión en espera. La causa de expiración en la terminal y la impresión física del logo siguen pendientes de verificar.

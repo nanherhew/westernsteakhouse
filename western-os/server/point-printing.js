@@ -267,6 +267,7 @@ export async function processPointPrint(db,printer,{ fetchPoint=fetch, now=Date.
       const action = await pointRequest(fetchPoint,printer,path);
       const state = action?.status;
       if (state === 'processed') return change('printed');
+      if (state === 'expired') return change('failed');
       if (state === 'failed' || state === 'canceled') return change(state === 'canceled' && wasCancelled() ? 'cancelled' : 'failed');
       if (state === 'created' && (expired || wasCancelled())) {
         await pointRequest(fetchPoint,printer,path+'/cancel',{
