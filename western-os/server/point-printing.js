@@ -1,4 +1,5 @@
 import {ticketSettings} from './ticket-settings.js';
+import {ticketImage} from './ticket-image.js';
 import { randomUUID } from 'node:crypto';
 import { isGoogleMapsLink } from '../public/order-location.js';
 import { dinerLabel, groupOrderItems } from '../public/order-diners.js';
@@ -300,13 +301,19 @@ export async function processPointPrint(db,printer,{ fetchPoint=fetch, now=Date.
         LEFT JOIN delivery_zones z ON z.id=o.delivery_zone_id AND z.branch_id=o.branch_id WHERE o.id=?`).get(job.order_id);
       content = content.slice(0,-placeholder.length) + contactLines(order,placeholder===legacyContactPlaceholder);
     }
+    const receipt=testPrint || job.document_kind==='ticket';
+    if(receipt) {
+      try { content=await ticketImage(content); }
+      catch { throw new PointError(false); }
+    }
+    if(wasCancelled()) return change('cancelled');
     const action = await pointRequest(fetchPoint,printer,'/actions',{
       method:'POST',
       headers:{ 'Content-Type':'application/json','X-Idempotency-Key':job.request_key },
       body:JSON.stringify({
         type:'print',
         external_reference:'western-' + job.request_key,
-        config:{ point:{ terminal_id:terminalId,subtype:'custom' } },
+        config:{ point:{ terminal_id:terminalId,subtype:receipt?'image':'custom' } },
         content
       })
     });

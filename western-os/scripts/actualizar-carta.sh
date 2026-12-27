@@ -7,6 +7,7 @@ if [[ $(git branch --show-current) != western-os/codespaces ]] || [[ ! -f .env ]
   exit 1
 fi
 node -e 'if (process.versions.node.split(".")[0] !== "24") throw new Error("Se requiere Node.js 24")'
+npm ci --omit=dev --no-audit --no-fund
 node --input-type=module -e 'await import("./server/app.js")'
 sudo -n true
 npm run backup

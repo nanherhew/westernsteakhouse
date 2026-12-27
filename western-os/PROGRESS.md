@@ -189,3 +189,11 @@ Gerencia y propietario pueden editar encabezado, mensaje final, datos de contact
 ## Impresión de prueba del ticket
 
 El editor incluye Imprimir prueba en Point. Usa el borrador del editor, genera un identificador de prueba y un pedido ficticio marcado PRUEBA. Guarda trabajos en una cola independiente de ventas, pagos e inventario. Comparte el transporte Point con las impresiones normales, con idempotencia, seguimiento y vencimiento de diez minutos. Acceso con settings.manage y límite de una prueba nueva cada diez segundos. Se verificó el transporte con Point simulada, reintento sin duplicación, ausencia de ventas y conservación de la configuración guardada. El botón móvil se verificó contra la cola local. La impresión en papel debe comprobarse en el restaurante.
+
+## Logo en el ticket y prueba diferenciada de cocina
+
+Los tickets de venta y de prueba se convierten a PNG de 384 píxeles con el logo original integrado, texto negro y fondo blanco. Logo y contenido viajan juntos en una sola acción por parte; las comandas conservan el transporte de texto existente. La conversión usa resvg y fuentes DejaVu incluidas como dependencias, sin depender de fuentes instaladas en AWS. El botón del editor dice «Imprimir TICKET de prueba en Point», tiene type=button y no guarda el formulario al imprimir. La vista previa muestra el logo; continúa siendo ilustrativa.
+
+La API de Terminals documenta el subtipo image con contenido Base64: https://www.mercadopago.com.mx/developers/es/docs/mp-point/configure-printings . Se conserva la cola, estados, cancelación e idempotencia. No se añaden migraciones. El actualizador instala las dependencias fijadas mediante npm ci antes de cargar la aplicación.
+
+Validación local: 40 pruebas Node aprobadas, recorrido Chromium en ocho tamaños y prueba del botón móvil con Point simulada. Se comprobó PNG válido con logo, alineación, contenido escapado, importes y entrega, reintento con igual imagen y clave, y ausencia de ventas, pagos y movimientos de inventario para la prueba. Se revisó visualmente una imagen de ejemplo. No se publicó ni desplegó; queda pendiente verificar tamaño y contraste del papel en la Point física.
