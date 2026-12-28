@@ -142,7 +142,7 @@ function review(){
     <div class="tools"><button type="button" data-edit="${i}">Editar</button><button type="button" data-delete="${i}">Quitar</button></div>`).join('');
   sheet('Tu pedido',pickup()?'Para recoger':'A domicilio','<form id="review">'+html+
     (total()?'<div class="sum"><span>'+(partial()?'Subtotal con precio':'Subtotal de carta')+'</span><span>'+money(total())+'</span></div>':'')+
-    '<p class="hint">El restaurante confirma el total y los extras por WhatsApp. Cocina y reparto de 1 p. m. a 1 a. m.</p><button type="button" class="secondary" id="back">+ Agregar algo más</button>'+
+    '<p class="hint">El restaurante confirma el total y los extras por WhatsApp. <a href="../#horario">Consulta el horario de cocina y reparto.</a></p><button type="button" class="secondary" id="back">+ Agregar algo más</button>'+
     '<button type="button" class="secondary" id="mode">Cambiar a '+(pickup()?'domicilio':'recoger')+'</button>'+
     '<label>Tu nombre (opcional)<input name="name" autocomplete="given-name" maxlength="60"></label>'+
     (!pickup()?'<label>Colonia<input name="district" autocomplete="address-level3" maxlength="90" required pattern=".*\\S.*"></label><label>Calle y número<input name="street" maxlength="180" autocomplete="address-line1" required pattern=".*\\S.*"></label><label>Referencias (opcional)<input name="refs" maxlength="150"></label><button type="button" id="pin" class="secondary">Adjuntar mi ubicación actual</button><p id="pinStatus" role="status"></p>':'<p>Recoge en Faisanes 101, El Encanto, Cárdenas.</p>')+
