@@ -31,10 +31,18 @@ test('la carta de WhatsApp excluye zonas, tarifario, precios reservados y altas 
   for(const [, , ,rows] of publicMenu.groups.filter(([id])=>['cortes','papas','refrescos','aguas','cervezas'].includes(id)))
     for(const row of rows)assert.equal(row[1],null);
   for(const path of ['/menu','/pedido','/menu/'])assert.match((await app.request(path)).body,/carta\.mjs/);
-  const future=localDay(app.config.zone,new Date(Date.now()+86400000));
-  const data={name:'Cliente de prueba',phone:'9931112222',booked_on:future,guests:3};
-  for(const [time,status] of [['01:00',422],['04:00',422],['12:59',422],['13:00',201],['00:59',201]]){
-    assert.equal((await app.request('/api/public/reservations',{method:'POST',data:{...data,booked_time:time}})).status,status);
+  const futureMonday=new Date(localDay(app.config.zone,new Date(Date.now()+8*86400000))+'T00:00:00Z');
+  futureMonday.setUTCDate(futureMonday.getUTCDate()+(8-futureMonday.getUTCDay())%7);
+  const data={name:'Cliente de prueba',phone:'9931112222',guests:3};
+  const scheduleCases=[
+    [0,'13:59',422],[0,'14:00',201],[2,'22:59',201],[2,'23:00',422],
+    [3,'00:30',422],[3,'23:30',201],[4,'00:59',201],[4,'01:00',422],
+    [5,'12:59',422],[5,'13:00',201],[6,'00:59',201],[6,'13:00',201],[6,'23:00',422]
+  ];
+  for(const [offset,time,status] of scheduleCases){
+    const booked_on=new Date(futureMonday.getTime()+offset*86400000).toISOString().slice(0,10);
+    const response=await app.request('/api/public/reservations',{method:'POST',data:{...data,booked_on,booked_time:time}});
+    assert.equal(response.status,status,booked_on+' '+time);
   }
   assert.equal((await app.request('/api/public/orders',{method:'POST',data:{}})).status,410);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM orders').get().n,0);

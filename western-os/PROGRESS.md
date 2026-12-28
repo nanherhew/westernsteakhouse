@@ -209,3 +209,7 @@ Por fallo reportado en la terminal física, tickets de venta y pruebas vuelven a
 ## Diagnóstico de fallos en Point
 
 El servicio registra el folio o número de prueba y una causa acotada cuando marca un trabajo como fallido. Distingue estados remotos, vencimiento local y errores HTTP. Los registros excluyen credenciales, respuestas completas de la API y contenido del ticket. La confirmación física sigue pendiente.
+
+## Horario semanal del restaurante
+
+Se actualizó el horario de cocina y reparto en la portada y la carta. Las nuevas reservaciones se validan con la fecha local de Cárdenas y contemplan la última hora de los turnos de jueves, viernes y sábado en el día calendario siguiente. Se mantienen las reservaciones existentes.

@@ -42,7 +42,14 @@ export function publicRouter(db,config) {
     checkHoneypot(value);
     const today = localDay(config.zone);
     const now = new Intl.DateTimeFormat('en-GB',{ timeZone:config.zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23' }).format();
-    if(value.booked_time>='01:00'&&value.booked_time<'13:00') throw new HttpError(422,'Elige un horario de 1 p. m. a antes de la 1 a. m.');
+    const weekday = new Date(value.booked_on+'T00:00:00Z').getUTCDay();
+    const opening = weekday===0 || weekday===6 ? '13:00' : '14:00';
+    const closing = weekday>=4 ? '24:00' : '23:00';
+    // Friday, Saturday and Sunday inherit the previous evening until 01:00.
+    const afterMidnight = [0,5,6].includes(weekday) && value.booked_time<'01:00';
+    if (!afterMidnight && (value.booked_time<opening || value.booked_time>=closing)) {
+      throw new HttpError(422,'Elige una hora dentro del horario del restaurante para esa fecha.');
+    }
     if (value.booked_on<today || (value.booked_on===today && value.booked_time<=now) || value.booked_on>dateAt(today,365)) {
       throw new HttpError(422,'Selecciona una fecha y hora futuras dentro de los próximos doce meses.');
     }

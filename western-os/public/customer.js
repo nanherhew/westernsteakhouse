@@ -32,7 +32,7 @@ function customerForm(name,description,fields,action,submitTo,done) {
   });
 }
 function reserve() {
-  customerForm('Solicita una reservación','El equipo confirmará tu mesa después de revisar la disponibilidad. Horario de 1 p. m. a 1 a. m.',
+  customerForm('Solicita una reservación','El equipo confirmará tu mesa después de revisar la disponibilidad. Consulta el horario del restaurante antes de elegir la fecha y hora.',
     required('name','Nombre')+required('phone','Teléfono','tel')+field('booked_on','Fecha',mxDay(),{type:'date',required:true})+required('booked_time','Hora','time')+
     field('guests','Número de personas','',{type:'number',min:1,max:100,step:1,required:true})+field('notes','Comentarios','',{type:'textarea',full:true}),
     'Enviar solicitud',form=>api('/reservations',parsed(form,{number:['guests']})),result=>
