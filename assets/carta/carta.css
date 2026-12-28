@@ -98,6 +98,6 @@ nav{scrollbar-width:none}nav button{padding:6px 11px;font-size:.97rem}
 #pinStatus{font-size:.92rem;color:var(--ink);margin-top:5px}
 @media(max-width:370px){#where summary{font-size:.81rem}}
 
-.home img,.footer-logo{height:auto;filter:brightness(.48)}
+.home img,.footer-logo{height:auto;filter:brightness(0)}
 .home img{display:block;width:112px;padding:5px}
 .footer-logo{width:155px;padding:8px}
